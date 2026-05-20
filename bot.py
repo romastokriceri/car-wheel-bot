@@ -12,7 +12,7 @@ from telegram.ext import (
 from config import TELEGRAM_BOT_TOKEN, ALLOWED_USER_ID
 from vision import analyze_tire_photos, format_tire_summary
 from cloudinary_handler import upload_quick_photo, upload_gallery_photo
-from sheets import add_tire, get_tire_by_id, get_recent_tires, _get_sheet, get_next_id
+from sheets import add_tire, get_tire_by_id, get_recent_tires, _get_sheet, get_next_id, _build_felgen_str
 from photos_sheet import (
     add_photo, get_quick_url, get_gallery_urls,
     get_gallery_count as photos_gallery_count, mark_used_in_post,
@@ -772,23 +772,29 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str):
         chat_id = source.message.chat_id
         bot     = source.message.get_bot()
 
-    # 1. Визначаємо ID ПЕРШИМ (до Cloudinary)
+    # ── 1. Визначаємо ID ПЕРШИМ — читаємо реальний максимум з таблиці ──
     sheet   = _get_sheet()
-    tire_id = get_next_id(sheet)
+    tire_id = get_next_id(sheet)   # напр. "0049"
+    logger.info(f"_save_tire: reserved tire_id={tire_id}")
 
-    # 2. Завантажуємо фото в Cloudinary (папка вже відома)
+    # ── 2. Завантажуємо фото в Cloudinary (папка carwheel/tires/0049) ──
     photo_url = None
     if photos:
-        photo_url = upload_quick_photo(photos[0], tire_id)
+        try:
+            photo_url = upload_quick_photo(photos[0], tire_id)
+            logger.info(f"Quick photo uploaded for {tire_id}: {photo_url}")
+        except Exception as e:
+            logger.error(f"Cloudinary upload failed: {e}")
 
-    # 3. Зберігаємо в Sheets
+    # ── 3. Зберігаємо рядок в Google Sheets ──
     saved_id = add_tire(vision, price, set_count, tire_id=tire_id)
 
-    # 4. Записуємо фото в Photos sheet
+    # ── 4. Записуємо фото в таблицю Photos ──
     if photo_url:
         add_photo(saved_id, "quick", photo_url, index=0)
 
     folder_path = f"tires/{saved_id}"
+    felgen_str  = _build_felgen_str(vision)
 
     await bot.send_message(
         chat_id=chat_id,
@@ -796,9 +802,8 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str):
             f"✅ *Товар #{saved_id} додано!*\n\n"
             f"🔹 {vision.get('marke','')} {vision.get('modell','')} {vision.get('grosse','')}\n"
             f"🔹 Ціна: {price}€ | {set_count}x\n"
-            + (f"🔧 Диски: {vision.get('felgen','')}\n" if vision.get("felgen") else "")
-            + f"📁 Папка: `{folder_path}`\n"
-            f"📸 Фото збережено\n\n"
+            + (f"🔧 Диски: {felgen_str}\n" if felgen_str else "")
+            + f"📁 `{folder_path}`\n\n"
             f"Додати гарні фото: /addphoto {saved_id}"
         ),
         parse_mode="Markdown",

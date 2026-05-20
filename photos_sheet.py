@@ -6,9 +6,10 @@ import gspread
 from google.oauth2.service_account import Credentials
 from config import (
     GOOGLE_CREDENTIALS_FILE,
-    PHOTOS_SHEET_ID, PHOTOS_SHEET_NAME,
+    PHOTOS_SHEET_ID, PHOTOS_SHEET_NAME, PHOTOS_DATA_START,
     PCOL_TIRE_ID, PCOL_TYPE, PCOL_CLOUDINARY_ID,
     PCOL_URL, PCOL_UPLOADED_AT, PCOL_USED_IN_POST, PCOL_INDEX,
+    PCOL_NOTES,
 )
 
 logger = logging.getLogger(__name__)
@@ -17,6 +18,9 @@ SCOPES = [
     "https://www.googleapis.com/auth/spreadsheets",
     "https://www.googleapis.com/auth/drive",
 ]
+
+# Ширина рядка (A..K = 11 колонок)
+_ROW_WIDTH = 11
 
 
 def _get_sheet() -> gspread.Worksheet:
@@ -31,35 +35,40 @@ def _now() -> str:
 
 def _cloudinary_id_from_url(url: str) -> str:
     """Витягує public_id з Cloudinary URL"""
-    # https://res.cloudinary.com/.../carwheel/tires/0001/quick.jpg
-    # → carwheel/tires/0001/quick
     try:
         path = url.split("/upload/")[-1]
-        # прибираємо версію (v1234567890/) якщо є
         parts = path.split("/")
         if parts[0].startswith("v") and parts[0][1:].isdigit():
             parts = parts[1:]
-        # прибираємо розширення
         parts[-1] = parts[-1].rsplit(".", 1)[0]
         return "/".join(parts)
     except Exception:
         return url
 
 
+def _normalize_tire_id(tire_id: str) -> str:
+    """Завжди зберігаємо ID з нулями: '47' → '0047'"""
+    try:
+        return str(int(tire_id)).zfill(4)
+    except ValueError:
+        return tire_id
+
+
 def add_photo(tire_id: str, photo_type: str, url: str, index: int = 0) -> bool:
     """
-    Додає один запис фото в photos-таблицю.
-
+    Додає запис фото в таблицю Photos.
+    Рядок даних починається з рядка 3 (рядок 1 порожній, рядок 2 — заголовки).
+    
     photo_type: "quick" або "gallery"
-    index: порядковий номер для gallery-фото (1, 2, 3...), для quick = 0
     """
     try:
         sheet = _get_sheet()
+        tid = _normalize_tire_id(tire_id)
         cloudinary_id = _cloudinary_id_from_url(url)
 
-        # 8 колонок: A(auto row#) пропускаємо — пишемо B..H
-        row = [""] * 8
-        row[PCOL_TIRE_ID - 1]       = tire_id
+        # Рядок A..K (11 колонок), колонка A порожня
+        row = [""] * _ROW_WIDTH
+        row[PCOL_TIRE_ID - 1]       = tid
         row[PCOL_TYPE - 1]          = photo_type
         row[PCOL_CLOUDINARY_ID - 1] = cloudinary_id
         row[PCOL_URL - 1]           = url
@@ -68,7 +77,7 @@ def add_photo(tire_id: str, photo_type: str, url: str, index: int = 0) -> bool:
         row[PCOL_INDEX - 1]         = index if photo_type == "gallery" else 0
 
         sheet.append_row(row, value_input_option="USER_ENTERED")
-        logger.info(f"Photos sheet: added {photo_type} for {tire_id} (index={index})")
+        logger.info(f"Photos: added {photo_type} for {tid} index={index}")
         return True
 
     except Exception as e:
@@ -79,15 +88,22 @@ def add_photo(tire_id: str, photo_type: str, url: str, index: int = 0) -> bool:
 def get_photos(tire_id: str, photo_type: Optional[str] = None) -> list[dict]:
     """
     Повертає всі фото для tire_id.
-    photo_type: "quick" / "gallery" / None (всі)
-    Сортування: quick першим, потім gallery за index.
+    Враховує що заголовки в рядку 2 — використовуємо get_all_records з head=2.
     """
     try:
         sheet = _get_sheet()
-        all_rows = sheet.get_all_records()
+        tid = _normalize_tire_id(tire_id)
+
+        # head=2 — заголовки в рядку 2, дані з рядка 3
+        all_rows = sheet.get_all_records(
+            head=2,
+            default_blank="",
+            numericise_ignore=["all"],
+        )
 
         def match(r):
-            if str(r.get("Tire_ID", "")).strip() != tire_id:
+            row_tid = _normalize_tire_id(str(r.get("Tire_ID", "")))
+            if row_tid != tid:
                 return False
             if photo_type and r.get("Type", "").strip() != photo_type:
                 return False
@@ -109,33 +125,41 @@ def get_photos(tire_id: str, photo_type: Optional[str] = None) -> list[dict]:
 
 
 def get_gallery_urls(tire_id: str) -> list[str]:
-    """Повертає список URL галереї (тільки gallery-фото, відсортовані за Index)"""
     photos = get_photos(tire_id, photo_type="gallery")
     return [p["URL"] for p in photos if p.get("URL")]
 
 
 def get_quick_url(tire_id: str) -> str:
-    """Повертає URL швидкого фото або порожній рядок"""
     photos = get_photos(tire_id, photo_type="quick")
     return photos[0]["URL"] if photos else ""
 
 
 def get_gallery_count(tire_id: str) -> int:
-    """Кількість gallery-фото"""
     return len(get_photos(tire_id, photo_type="gallery"))
 
 
 def mark_used_in_post(tire_id: str) -> bool:
-    """Позначає всі gallery-фото товару як Used_In_Post = TRUE"""
+    """Позначає всі gallery-фото як Used_In_Post = TRUE."""
     try:
         sheet = _get_sheet()
-        all_rows = sheet.get_all_records()
-        # get_all_records повертає рядки починаючи з row 2
-        for i, row in enumerate(all_rows, start=2):
-            if (str(row.get("Tire_ID", "")).strip() == tire_id
-                    and row.get("Type", "").strip() == "gallery"):
-                sheet.update_cell(i, PCOL_USED_IN_POST, "TRUE")
-        logger.info(f"Marked gallery photos as used for {tire_id}")
+        tid = _normalize_tire_id(tire_id)
+
+        # get_all_values включає всі рядки з 1
+        # рядок 1 = порожній, рядок 2 = заголовки, рядок 3+ = дані
+        all_vals = sheet.get_all_values()
+
+        for i, row in enumerate(all_vals):
+            # i=0 → sheet row 1, i=2 → sheet row 3 (перший рядок даних)
+            sheet_row = i + 1
+            if sheet_row < PHOTOS_DATA_START:
+                continue
+            # PCOL_TIRE_ID=2 → індекс 1 в списку
+            row_tid = _normalize_tire_id(str(row[PCOL_TIRE_ID - 1] if len(row) > PCOL_TIRE_ID - 1 else ""))
+            row_type = row[PCOL_TYPE - 1] if len(row) > PCOL_TYPE - 1 else ""
+            if row_tid == tid and row_type == "gallery":
+                sheet.update_cell(sheet_row, PCOL_USED_IN_POST, "TRUE")
+
+        logger.info(f"Marked gallery photos as used for {tid}")
         return True
     except Exception as e:
         logger.error(f"mark_used_in_post error: {e}")
