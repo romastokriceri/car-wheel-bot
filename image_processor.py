@@ -1,0 +1,73 @@
+"""
+image_processor.py
+──────────────────
+Обробка фото перед завантаженням на Cloudinary.
+- Ресайз до 1600x1200 (зберігає пропорції)
+- Конвертація в JPEG
+- Налаштування якості
+"""
+from __future__ import annotations
+
+import io
+import logging
+from PIL import Image
+
+logger = logging.getLogger(__name__)
+
+# Максимальний розмір для Kleinanzeigen (рекомендований)
+MAX_WIDTH  = 1600
+MAX_HEIGHT = 1200
+JPEG_QUALITY = 88  # 85-92 — оптимальний баланс якість/розмір
+
+
+def process_photo(photo_bytes: bytes) -> bytes:
+    """
+    Приймає сирі байти фото, повертає оброблені байти JPEG.
+
+    Що робить:
+      - Конвертує RGBA/P → RGB (підтримка PNG з прозорістю)
+      - Змінює розмір до MAX_WIDTH x MAX_HEIGHT (зберігає пропорції)
+      - Зберігає як JPEG з якістю JPEG_QUALITY
+    """
+    try:
+        img = Image.open(io.BytesIO(photo_bytes))
+
+        # Конвертуємо в RGB якщо потрібно (PNG, HEIC можуть бути RGBA або P)
+        if img.mode in ("RGBA", "P", "LA"):
+            background = Image.new("RGB", img.size, (255, 255, 255))
+            if img.mode == "P":
+                img = img.convert("RGBA")
+            background.paste(img, mask=img.split()[-1] if img.mode in ("RGBA", "LA") else None)
+            img = background
+        elif img.mode != "RGB":
+            img = img.convert("RGB")
+
+        original_size = img.size
+
+        # Ресайз тільки якщо фото більше за максимум
+        if img.width > MAX_WIDTH or img.height > MAX_HEIGHT:
+            img.thumbnail((MAX_WIDTH, MAX_HEIGHT), Image.LANCZOS)
+            logger.info(f"Resized: {original_size} → {img.size}")
+        else:
+            logger.info(f"No resize needed: {original_size}")
+
+        # Зберігаємо в буфер
+        output = io.BytesIO()
+        img.save(output, format="JPEG", quality=JPEG_QUALITY, optimize=True)
+        output.seek(0)
+
+        result = output.read()
+        logger.info(
+            f"Processed photo: {len(photo_bytes)//1024}KB → {len(result)//1024}KB"
+        )
+        return result
+
+    except Exception as e:
+        logger.error(f"image_processor error: {e}")
+        # Якщо щось пішло не так — повертаємо оригінал
+        return photo_bytes
+
+
+def process_photos(photos: list[bytes]) -> list[bytes]:
+    """Обробляє список фото. Зручно для gallery_photo."""
+    return [process_photo(p) for p in photos]

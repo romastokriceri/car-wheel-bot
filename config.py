@@ -18,16 +18,29 @@ GEMINI_API_KEY           = os.environ["GEMINI_API_KEY"]
 ANTHROPIC_API_KEY        = os.environ["ANTHROPIC_API_KEY"]
 
 # ── Головна таблиця Tires ─────────────────────────────────────────────────────
-# Реальна структура (по скріншоту):
-# A(1)=порожня  B(2)=Status  C(3)=ID  D(4)=Marke  E(5)=Modell  F(6)=Größe
-# G(7)=Dot  H(8)=Saison  I(9)=Set  J(10)=Durchschnitt  K(11)=Belastungsindex
-# L(12)=Geschwindigkeitsindex  M(13)=Felgen  N(14)=Coment  O(15)=Preis
-# P(16)=Montage  Q(17)=AK_Link  R(18)=Verkaufsdatum  S(19)=Einkaufspreis
-# T(20)=Einkaufsdatum  U(21)=Photo
+# A(1) = Status  ← ТІЛЬКИ РУЧНА
+# B(2) = Status (dropdown) ← ТІЛЬКИ РУЧНА
+# C(3) = ID
+# D(4) = Marke
+# E(5) = Modell
+# F(6) = Größe
+# G(7) = Dot
+# H(8) = Saison
+# I(9) = Set
+# J(10)= Durchschnitt (Profil mm)
+# K(11)= Belastungsindex
+# L(12)= Geschwindigkeitsindex
+# M(13)= Felgen
+# N(14)= Comment
+# O(15)= Preis
+# P(16)= Montage
+# Q(17)= AK_Link
+# R(18)= Verkaufsdatum
+# S(19)= Einkaufspreis
+# T(20)= Einkaufsdatum
+# U(21)= Photo_Folder
 SHEET_NAME           = "Tires"
-SHEET_HEADER_ROW     = 1       # заголовки в рядку 1
 
-COL_STATUS           = 2   # B
 COL_ID               = 3   # C
 COL_MARKE            = 4   # D
 COL_MODELL           = 5   # E
@@ -46,20 +59,14 @@ COL_AK_LINK          = 17  # Q
 COL_VERKAUF_DAT      = 18  # R
 COL_EINKAUF_PR       = 19  # S
 COL_EINKAUF_DAT      = 20  # T
-COL_PHOTO_FOLDER     = 21  # U  (нова — шлях до папки Cloudinary)
+COL_PHOTO_FOLDER     = 21  # U
 
-# Скільки колонок у рядку даних (від A до U = 21)
 ROW_WIDTH            = 21
 
 # ── Таблиця Photos ────────────────────────────────────────────────────────────
-# Реальна структура (заголовки в рядку 2, дані з рядка 3):
-# A(1)=порожня  B(2)=Tire_ID  C(3)=Type  D(4)=Cloudinary_ID
-# E(5)=URL  F(6)=Uploaded_At  G(7)=Used_In_Post  H(8)=Index
-# I(9)=Width/Height  J(10)=File_Size_KB  K(11)=Notes
 PHOTOS_SHEET_ID      = os.environ["PHOTOS_SHEET_ID"]
 PHOTOS_SHEET_NAME    = "Photos"
-PHOTOS_HEADER_ROW    = 2       # заголовки в рядку 2 (рядок 1 порожній!)
-PHOTOS_DATA_START    = 3       # дані починаються з рядка 3
+PHOTOS_DATA_START    = 3
 
 PCOL_TIRE_ID         = 2   # B
 PCOL_TYPE            = 3   # C
@@ -71,3 +78,36 @@ PCOL_INDEX           = 8   # H
 PCOL_WIDTH_HEIGHT    = 9   # I
 PCOL_FILE_SIZE       = 10  # J
 PCOL_NOTES           = 11  # K
+
+# ── Таблиця Диски (окремий spreadsheet) ───────────────────────────────────────
+# A(1)  = порожня
+# B(2)  = порожня
+# C(3)  = ID
+# D(4)  = Reifen  (марка диску, напр. "Autec", "BMW")
+# E(5)  = Modell  (KBA номер, напр. "KBA 52878")
+# F(6)  = Anzahl im Set
+# G(7)  = Standort
+# H(8)  = Preis
+# I(9)  = порожня / резерв
+# J(10) = PCD     (напр. "5x112")
+# K(11) = ET      (напр. "35" або "IS 24")
+# L(12) = Zoll    (напр. "18")
+# M(13) = DIA     (напр. "57.1" або "70.0mm X 57.1mm")
+# N(14) = Anzahl der Löcher
+# O(15) = Photo_Folder  (напр. "felgen/0022")
+FELGEN_SHEET_ID      = os.environ.get("FELGEN_SHEET_ID", "1ut80gviv1U2TaTi2SnvYUhVKemJkAIQOnVWAvsvV-sI")
+FELGEN_SHEET_NAME    = "Диски"
+
+FCOL_ID              = 3   # C
+FCOL_MARKE           = 4   # D
+FCOL_MODELL          = 5   # E
+FCOL_SET             = 6   # F
+FCOL_STANDORT        = 7   # G
+FCOL_PREIS           = 8   # H
+# I(9) порожня — пропускаємо
+FCOL_PCD             = 10  # J
+FCOL_ET              = 11  # K
+FCOL_ZOLL            = 12  # L
+FCOL_DIA             = 13  # M
+FCOL_LOCHZAHL        = 14  # N
+FCOL_PHOTO_FOLDER    = 15  # O

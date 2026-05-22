@@ -3,11 +3,16 @@ import logging
 import gspread
 from google.oauth2.service_account import Credentials
 from config import (
+    # Tires
     GOOGLE_SHEETS_ID, GOOGLE_CREDENTIALS_FILE, SHEET_NAME, ROW_WIDTH,
-    COL_STATUS, COL_ID, COL_MARKE, COL_MODELL, COL_GROSSE,
-    COL_DOT, COL_SAISON, COL_SET, COL_DURCHSCHNITT,
-    COL_BELASTUNG, COL_GESCHW, COL_FELGEN, COL_COMMENT,
-    COL_PREIS, COL_MONTAGE, COL_AK_LINK, COL_PHOTO_FOLDER,
+    COL_ID, COL_MARKE, COL_MODELL, COL_GROSSE, COL_DOT, COL_SAISON,
+    COL_SET, COL_DURCHSCHNITT, COL_BELASTUNG, COL_GESCHW,
+    COL_FELGEN, COL_COMMENT, COL_PREIS, COL_AK_LINK, COL_PHOTO_FOLDER,
+    # Felgen (Диски)
+    FELGEN_SHEET_ID, FELGEN_SHEET_NAME,
+    FCOL_ID, FCOL_MARKE, FCOL_MODELL, FCOL_SET, FCOL_STANDORT,
+    FCOL_PREIS, FCOL_PCD, FCOL_ET, FCOL_ZOLL, FCOL_DIA, FCOL_LOCHZAHL,
+    FCOL_PHOTO_FOLDER,
 )
 
 logger = logging.getLogger(__name__)
@@ -18,116 +23,138 @@ SCOPES = [
 ]
 
 
+# ── Клієнт / підключення ──────────────────────────────────────────────────────
+
 def _get_client() -> gspread.Client:
     creds = Credentials.from_service_account_file(GOOGLE_CREDENTIALS_FILE, scopes=SCOPES)
     return gspread.authorize(creds)
 
 
 def _get_sheet() -> gspread.Worksheet:
+    """Аркуш Tires (головна таблиця шин)."""
     return _get_client().open_by_key(GOOGLE_SHEETS_ID).worksheet(SHEET_NAME)
 
 
-def get_next_id(sheet: gspread.Worksheet) -> str:
-    """
-    Знаходить максимальний числовий ID в колонці C (COL_ID=3),
-    пропускає рядок заголовка (рядок 1) і порожні клітинки.
-    Повертає наступний у форматі '0049'.
-    """
-    # col_values повертає список рядків починаючи з рядка 1
-    all_vals = sheet.col_values(COL_ID)  # ['ID', '47', '', '48', ...]
-    
-    numeric = []
-    for v in all_vals:
-        v = str(v).strip()
-        # пропускаємо заголовок і порожні
-        if v.isdigit():
-            numeric.append(int(v))
-    
-    next_num = (max(numeric) + 1) if numeric else 1
-    result = str(next_num).zfill(4)
-    logger.info(f"get_next_id: found IDs {numeric}, next = {result}")
+# ── Допоміжні ─────────────────────────────────────────────────────────────────
+
+def _col_letter(n: int) -> str:
+    result = ""
+    while n > 0:
+        n, rem = divmod(n - 1, 26)
+        result = chr(65 + rem) + result
     return result
 
 
-def add_tire(vision_data: dict, price: str, set_count: str, tire_id: str | None = None) -> str:
+def _normalize_id(raw: str) -> str:
+    """'47' або '0047' → '0047'"""
+    s = str(raw).strip()
+    return str(int(s)).zfill(4) if s.isdigit() else s
+
+
+def _parse_et(raw: str) -> str:
+    """'IS 24' → 'IS24', '38' → 'ET38', '' → ''"""
+    s = str(raw).strip()
+    if not s:
+        return ""
+    if s.upper().startswith("IS"):
+        digits = s.upper().replace("IS", "").strip()
+        return f"IS{digits}"
+    if s.isdigit():
+        return f"ET{s}"
+    return s
+
+
+def _parse_dia(raw: str) -> str:
     """
-    Додає новий рядок в таблицю Tires.
-    tire_id має бути вже визначений ДО виклику цієї функції.
-    Повертає tire_id.
+    '70.0mm X 57.1mm' → '70.1 / 57.1'  (зберігаємо обидва значення)
+    '57.1' → '57.1'
     """
-    sheet = _get_sheet()
-    if tire_id is None:
-        tire_id = get_next_id(sheet)
+    s = str(raw).strip()
+    if not s:
+        return ""
+    if "X" in s.upper():
+        parts = [p.strip().lower().replace("mm", "").strip() for p in s.upper().split("X")]
+        return " / ".join(p for p in parts if p)
+    return s.lower().replace("mm", "").strip()
 
-    folder_path = f"tires/{tire_id}"
 
-    # Збираємо інфо про диски в один рядок
-    felgen_str = _build_felgen_str(vision_data)
+# ── TIRES таблиця ─────────────────────────────────────────────────────────────
 
-    # Рядок з ROW_WIDTH колонок (A..U = 21 колонок)
-    row = [""] * ROW_WIDTH
-    row[COL_STATUS - 1]       = "Verfügbar"
-    row[COL_ID - 1]           = int(tire_id)   # зберігаємо як число (47, 48...)
-    row[COL_MARKE - 1]        = vision_data.get("marke") or ""
-    row[COL_MODELL - 1]       = vision_data.get("modell") or ""
-    row[COL_GROSSE - 1]       = vision_data.get("grosse") or ""
-    row[COL_DOT - 1]          = vision_data.get("dot") or ""
-    row[COL_SAISON - 1]       = vision_data.get("saison") or ""
-    row[COL_SET - 1]          = set_count
-    row[COL_DURCHSCHNITT - 1] = vision_data.get("profil_mm") or ""
-    row[COL_BELASTUNG - 1]    = vision_data.get("belastung") or ""
-    row[COL_GESCHW - 1]       = vision_data.get("geschw") or ""
-    row[COL_FELGEN - 1]       = felgen_str
-    row[COL_COMMENT - 1]      = vision_data.get("comment") or ""
-    row[COL_PREIS - 1]        = f"{price},00€" if price else ""
-    row[COL_PHOTO_FOLDER - 1] = folder_path    # колонка U
-
-    sheet.append_row(row, value_input_option="USER_ENTERED")
-    logger.info(f"Added tire {tire_id} | folder={folder_path} | felgen='{felgen_str}'")
-    return tire_id
+def get_next_id(sheet: gspread.Worksheet) -> str:
+    all_vals = sheet.col_values(COL_ID)
+    numeric = [int(v) for v in all_vals if str(v).strip().isdigit()]
+    next_num = (max(numeric) + 1) if numeric else 1
+    result = str(next_num).zfill(4)
+    logger.info(f"get_next_id → {result}")
+    return result
 
 
 def _build_felgen_str(vision_data: dict) -> str:
-    """Формує рядок для колонки Felgen з даних vision."""
-    # Якщо юзер вручну вписав рядок (через редагування)
     if vision_data.get("felgen"):
         return str(vision_data["felgen"])
-    # Якщо Gemini розпізнав деталі дисків
     if vision_data.get("hat_felgen"):
-        parts = []
-        if vision_data.get("felgen_grosse"):
-            parts.append(vision_data["felgen_grosse"])
-        if vision_data.get("felgen_lochkreis"):
-            parts.append(vision_data["felgen_lochkreis"])
-        if vision_data.get("felgen_einpresstiefe"):
-            parts.append(vision_data["felgen_einpresstiefe"])
-        if vision_data.get("felgen_material"):
-            parts.append(vision_data["felgen_material"])
+        parts = [
+            vision_data.get("felgen_grosse", ""),
+            vision_data.get("felgen_lochkreis", ""),
+            vision_data.get("felgen_einpresstiefe", ""),
+            vision_data.get("felgen_material", ""),
+        ]
+        parts = [p for p in parts if p]
         return " | ".join(parts) if parts else "Ja"
     return ""
 
 
+def add_tire(vision_data: dict, price: str, set_count: str, tire_id: str) -> str:
+    sheet = _get_sheet()
+    folder_path = f"tires/{tire_id}"
+    felgen_str  = _build_felgen_str(vision_data)
+
+    width = COL_PHOTO_FOLDER - COL_ID + 1
+    row   = [""] * width
+
+    def cell(col: int) -> int:
+        return col - COL_ID
+
+    row[cell(COL_ID)]           = int(tire_id)
+    row[cell(COL_MARKE)]        = vision_data.get("marke") or ""
+    row[cell(COL_MODELL)]       = vision_data.get("modell") or ""
+    row[cell(COL_GROSSE)]       = vision_data.get("grosse") or ""
+    row[cell(COL_DOT)]          = vision_data.get("dot") or ""
+    row[cell(COL_SAISON)]       = vision_data.get("saison") or ""
+    row[cell(COL_SET)]          = set_count
+    row[cell(COL_DURCHSCHNITT)] = vision_data.get("profil_mm") or ""
+    row[cell(COL_BELASTUNG)]    = vision_data.get("belastung") or ""
+    row[cell(COL_GESCHW)]       = vision_data.get("geschw") or ""
+    row[cell(COL_FELGEN)]       = felgen_str
+    row[cell(COL_COMMENT)]      = vision_data.get("comment") or ""
+    row[cell(COL_PREIS)]        = f"{price},00€" if price else ""
+    row[cell(COL_PHOTO_FOLDER)] = folder_path
+
+    col_start = _col_letter(COL_ID)
+    col_end   = _col_letter(COL_PHOTO_FOLDER)
+    next_row  = len(sheet.col_values(COL_ID)) + 1
+    range_str = f"{col_start}{next_row}:{col_end}{next_row}"
+    sheet.update(range_str, [row], value_input_option="USER_ENTERED")
+    logger.info(f"add_tire: {range_str} id={tire_id} felgen='{felgen_str}'")
+    return tire_id
+
+
 def get_tire_by_id(tire_id: str) -> dict | None:
-    """
-    Шукає рядок по ID в колонці C.
-    tire_id може бути '0047' або '47' — шукаємо обидва варіанти.
-    """
+    """Читає рядок з таблиці Tires по ID."""
     try:
         sheet = _get_sheet()
-        # Пробуємо знайти як число (47) і як рядок з нулями (0047)
-        numeric_id = str(int(tire_id))  # '0047' → '47'
-        
+        numeric_id = str(int(tire_id))
+
         cell = None
-        for search_val in [numeric_id, tire_id]:
+        for val in [numeric_id, tire_id]:
             try:
-                cell = sheet.find(search_val, in_column=COL_ID)
+                cell = sheet.find(val, in_column=COL_ID)
                 if cell:
                     break
             except Exception:
                 continue
 
         if not cell:
-            logger.warning(f"Tire {tire_id} not found in sheet")
             return None
 
         row_vals = sheet.row_values(cell.row)
@@ -136,12 +163,10 @@ def get_tire_by_id(tire_id: str) -> dict | None:
             idx = col - 1
             return row_vals[idx] if idx < len(row_vals) else ""
 
-        raw_id = g(COL_ID)
-        formatted_id = str(int(raw_id)).zfill(4) if str(raw_id).strip().isdigit() else raw_id
+        fmt_id = _normalize_id(g(COL_ID))
 
         return {
-            "id":        formatted_id,
-            "status":    g(COL_STATUS),
+            "id":        fmt_id,
             "marke":     g(COL_MARKE),
             "modell":    g(COL_MODELL),
             "grosse":    g(COL_GROSSE),
@@ -154,25 +179,221 @@ def get_tire_by_id(tire_id: str) -> dict | None:
             "felgen":    g(COL_FELGEN),
             "comment":   g(COL_COMMENT),
             "preis":     g(COL_PREIS),
-            "folder":    g(COL_PHOTO_FOLDER) or f"tires/{formatted_id}",
+            "folder":    g(COL_PHOTO_FOLDER) or f"tires/{fmt_id}",
         }
     except Exception as e:
-        logger.error(f"get_tire_by_id({tire_id}) error: {e}")
+        logger.error(f"get_tire_by_id({tire_id}): {e}")
         return None
 
 
 def get_recent_tires(limit: int = 10) -> list[dict]:
-    """Повертає останні N товарів (пропускає порожні рядки)."""
     try:
         sheet = _get_sheet()
         all_rows = sheet.get_all_records(
-            head=1,           # заголовки в рядку 1
-            default_blank="", # порожні клітинки → ""
-            numericise_ignore=["all"],  # не конвертуємо числа — беремо як рядки
+            head=1,
+            default_blank="",
+            numericise_ignore=["all"],
         )
-        # Фільтруємо рядки де є хоч якийсь ID
-        valid = [r for r in all_rows if str(r.get("ID", "")).strip()]
+        valid = [r for r in all_rows if str(r.get("ID", "")).strip().isdigit()]
         return valid[-limit:][::-1]
     except Exception as e:
-        logger.error(f"get_recent_tires error: {e}")
+        logger.error(f"get_recent_tires: {e}")
+        return []
+
+
+# ── FELGEN таблиця (Диски) ────────────────────────────────────────────────────
+
+def _get_felgen_sheet() -> gspread.Worksheet:
+    """Аркуш Диски (окремий spreadsheet)."""
+    return _get_client().open_by_key(FELGEN_SHEET_ID).worksheet(FELGEN_SHEET_NAME)
+
+
+def get_next_felge_id(sheet: gspread.Worksheet | None = None) -> str:
+    """Повертає наступний ID для таблиці Диски у форматі '0027'."""
+    if sheet is None:
+        sheet = _get_felgen_sheet()
+    all_vals = sheet.col_values(FCOL_ID)
+    numeric = [int(v) for v in all_vals if str(v).strip().isdigit()]
+    next_num = (max(numeric) + 1) if numeric else 1
+    result = str(next_num).zfill(4)
+    logger.info(f"get_next_felge_id -> {result}")
+    return result
+
+
+def add_felge(data: dict, price: str, set_count: str, felge_id: str) -> str:
+    """
+    Записує новий рядок у таблицю Диски.
+    Пише від FCOL_ID(C=3) до FCOL_PHOTO_FOLDER(O=15).
+    Колонки A, B — не чіпаємо.
+    Повертає felge_id.
+    """
+    sheet       = _get_felgen_sheet()
+    folder_path = f"felgen/{felge_id}"
+
+    width = FCOL_PHOTO_FOLDER - FCOL_ID + 1
+    row   = [""] * width
+
+    def cell(col: int) -> int:
+        return col - FCOL_ID
+
+    row[cell(FCOL_ID)]           = int(felge_id)
+    row[cell(FCOL_MARKE)]        = data.get("felgen_marke") or data.get("marke") or ""
+    row[cell(FCOL_MODELL)]       = data.get("felgen_modell") or data.get("modell") or ""
+    row[cell(FCOL_SET)]          = set_count
+    row[cell(FCOL_STANDORT)]     = data.get("standort") or ""
+    row[cell(FCOL_PREIS)]        = f"{price},00€" if price else ""
+    # I(9) — порожня, пропускаємо (індекс 6 в масиві від C)
+    row[cell(FCOL_PCD)]          = data.get("pcd") or ""
+    row[cell(FCOL_ET)]           = data.get("et") or ""
+    row[cell(FCOL_ZOLL)]         = data.get("zoll") or ""
+    row[cell(FCOL_DIA)]          = data.get("dia") or ""
+    row[cell(FCOL_LOCHZAHL)]     = data.get("lochzahl") or ""
+    row[cell(FCOL_PHOTO_FOLDER)] = folder_path
+
+    col_start = _col_letter(FCOL_ID)
+    col_end   = _col_letter(FCOL_PHOTO_FOLDER)
+    next_row  = len(sheet.col_values(FCOL_ID)) + 1
+    range_str = f"{col_start}{next_row}:{col_end}{next_row}"
+    sheet.update(range_str, [row], value_input_option="USER_ENTERED")
+    logger.info(f"add_felge: {range_str} id={felge_id} pcd={data.get('pcd')} folder={folder_path}")
+    return felge_id
+
+
+def get_felge_by_id(felge_id: str) -> dict | None:
+    """
+    Шукає рядок у таблиці 'Диски' по ID.
+    Повертає dict з даними дисків або None якщо не знайдено.
+    """
+    try:
+        sheet = _get_felgen_sheet()
+        numeric_id = str(int(felge_id))
+
+        cell = None
+        for val in [numeric_id, felge_id]:
+            try:
+                cell = sheet.find(val, in_column=FCOL_ID)
+                if cell:
+                    break
+            except Exception:
+                continue
+
+        if not cell:
+            logger.info(f"get_felge_by_id({felge_id}): not found in Диски")
+            return None
+
+        row_vals = sheet.row_values(cell.row)
+
+        def g(col):
+            idx = col - 1
+            return row_vals[idx] if idx < len(row_vals) else ""
+
+        fmt_id   = _normalize_id(g(FCOL_ID))
+        raw_et   = g(FCOL_ET)
+        raw_dia  = g(FCOL_DIA)
+        raw_zoll = g(FCOL_ZOLL)
+        raw_pcd  = g(FCOL_PCD)
+
+        raw_folder = g(FCOL_PHOTO_FOLDER) if FCOL_PHOTO_FOLDER <= len(row_vals) else ""
+
+        result = {
+            "id":           fmt_id,
+            "hat_felgen":   True,
+            "felgen_marke": g(FCOL_MARKE),
+            "felgen_modell":g(FCOL_MODELL),
+            "set":          g(FCOL_SET),
+            "standort":     g(FCOL_STANDORT),
+            "preis":        g(FCOL_PREIS),
+            "pcd":          raw_pcd,
+            "et":           _parse_et(raw_et),
+            "zoll":         raw_zoll,
+            "dia":          _parse_dia(raw_dia),
+            "lochzahl":     g(FCOL_LOCHZAHL),
+            "folder":       raw_folder or f"felgen/{fmt_id}",
+        }
+
+        # Будуємо зручний рядок felgen для промпту
+        # напр: "Autec KBA 52878 | 18 Zoll | 5x112 | ET35 | DIA 57.1 | 5-Loch"
+        parts = []
+        if result["felgen_marke"]:
+            parts.append(result["felgen_marke"])
+        if result["felgen_modell"]:
+            parts.append(result["felgen_modell"])
+        if raw_zoll:
+            parts.append(f"{raw_zoll} Zoll")
+        if raw_pcd:
+            parts.append(raw_pcd)
+        if result["et"]:
+            parts.append(result["et"])
+        if result["dia"]:
+            parts.append(f"DIA {result['dia']}")
+        if result["lochzahl"]:
+            parts.append(f"{result['lochzahl']}-Loch")
+
+        result["felgen"] = " | ".join(p for p in parts if p)
+
+        logger.info(f"get_felge_by_id({felge_id}): found → {result['felgen']}")
+        return result
+
+    except Exception as e:
+        logger.error(f"get_felge_by_id({felge_id}): {e}")
+        return None
+
+
+def get_tire_with_felgen(tire_id: str) -> dict | None:
+    """
+    Головна функція для post_generator.
+    1. Читає дані шини з Tires
+    2. Перевіряє таблицю Диски по тому ж ID
+    3. Якщо диск знайдено — мержить дані (Kompletträder)
+    4. Якщо тільки диск (шина порожня) — повертає тільки диск
+    5. Якщо тільки шина — повертає шину
+
+    Тип визначається автоматично в post_generator._detect_type()
+    """
+    tire  = get_tire_by_id(tire_id)
+    felge = get_felge_by_id(tire_id)
+
+    if tire and felge:
+        # Компл. колеса: мержимо, дані дисків мають пріоритет для felgen-полів
+        merged = {**tire}
+        merged["hat_felgen"]    = True
+        merged["felgen"]        = felge["felgen"]
+        merged["pcd"]           = felge["pcd"]
+        merged["et"]            = felge["et"]
+        merged["zoll"]          = felge["zoll"]
+        merged["dia"]           = felge["dia"]
+        merged["lochzahl"]      = felge["lochzahl"]
+        merged["felgen_marke"]  = felge["felgen_marke"]
+        merged["felgen_modell"] = felge["felgen_modell"]
+        # Якщо прайс у дисків заданий окремо — не перетираємо шинний прайс
+        if not merged.get("preis") and felge.get("preis"):
+            merged["preis"] = felge["preis"]
+        logger.info(f"get_tire_with_felgen({tire_id}): Kompletträder")
+        return merged
+
+    if tire:
+        logger.info(f"get_tire_with_felgen({tire_id}): Reifen only")
+        return tire
+
+    if felge:
+        logger.info(f"get_tire_with_felgen({tire_id}): Felgen only")
+        return felge
+
+    logger.warning(f"get_tire_with_felgen({tire_id}): not found anywhere")
+    return None
+
+
+def get_recent_felgen(limit: int = 10) -> list[dict]:
+    """Повертає останні N записів з таблиці Диски."""
+    try:
+        sheet = _get_felgen_sheet()
+        all_rows = sheet.get_all_records(
+            head=1,
+            default_blank="",
+            numericise_ignore=["all"],
+        )
+        valid = [r for r in all_rows if str(r.get("ID", "")).strip().isdigit()]
+        return valid[-limit:][::-1]
+    except Exception as e:
+        logger.error(f"get_recent_felgen: {e}")
         return []
