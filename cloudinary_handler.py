@@ -40,6 +40,9 @@ def upload_quick_photo(photo_bytes: bytes, tire_id: str) -> tuple[str, str]:
         resource_type="image",
         quality="auto",
         fetch_format="auto",
+        # Явно вказуємо папку — гарантує створення в Media Library
+        folder=_folder(tire_id),
+        use_filename=False,
     )
     url = result["secure_url"]
     logger.info(f"Quick photo uploaded: {url}")
@@ -60,6 +63,9 @@ def upload_gallery_photo(photo_bytes: bytes, tire_id: str, index: int) -> tuple[
         resource_type="image",
         quality="auto",
         fetch_format="auto",
+        # Явно вказуємо папку — гарантує створення в Media Library
+        folder=_folder(tire_id),
+        use_filename=False,
     )
     url = result["secure_url"]
     logger.info(f"Gallery photo {index} uploaded for {tire_id}: {url}")
@@ -72,12 +78,14 @@ def get_all_photo_urls(tire_id: str) -> list[str]:
     0049_quick першим, потім 0049_1, 0049_2 ...
     """
     try:
-        res = cloudinary.api.resources(
-            type="upload",
-            prefix=f"{_folder(tire_id)}/",
-            max_results=20,
-        )
-        resources = res.get("resources", [])
+        # search() — сучасний метод, працює в усіх типах акаунтів
+        result = cloudinary.Search()\
+            .expression(f"folder:{_folder(tire_id)}")\
+            .with_field("secure_url")\
+            .max_results(20)\
+            .execute()
+
+        resources = result.get("resources", [])
 
         def sort_key(r):
             pid = r["public_id"].split("/")[-1]
@@ -90,7 +98,9 @@ def get_all_photo_urls(tire_id: str) -> list[str]:
                 return (2, 0)
 
         resources.sort(key=sort_key)
-        return [r["secure_url"] for r in resources]
+        urls = [r["secure_url"] for r in resources]
+        logger.info(f"Found {len(urls)} photos for {tire_id}")
+        return urls
 
     except Exception as e:
         logger.error(f"Cloudinary list error for {tire_id}: {e}")

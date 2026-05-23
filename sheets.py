@@ -144,20 +144,36 @@ def get_tire_by_id(tire_id: str) -> dict | None:
     try:
         sheet = _get_sheet()
         numeric_id = str(int(tire_id))
+        logger.info(f"get_tire_by_id({tire_id}): шукаємо '{numeric_id}' в колонці {COL_ID}")
 
-        cell = None
-        for val in [numeric_id, tire_id]:
-            try:
-                cell = sheet.find(val, in_column=COL_ID)
-                if cell:
-                    break
-            except Exception:
-                continue
+        # Надійніший пошук через col_values (працює і з числами і з рядками)
+        all_ids = sheet.col_values(COL_ID)
+        logger.info(f"get_tire_by_id({tire_id}): перші ID в таблиці: {all_ids[1:6]}")
 
-        if not cell:
+        row_num = None
+        for i, val in enumerate(all_ids):
+            cleaned = str(val).strip()
+            if cleaned in (numeric_id, tire_id):
+                row_num = i + 1
+                break
+
+        if row_num is None:
+            # Fallback через sheet.find
+            cell = None
+            for val in [numeric_id, tire_id]:
+                try:
+                    cell = sheet.find(val, in_column=COL_ID)
+                    if cell:
+                        row_num = cell.row
+                        break
+                except Exception:
+                    continue
+
+        if not row_num:
+            logger.warning(f"get_tire_by_id({tire_id}): не знайдено. Перші ID: {all_ids[1:6]}")
             return None
 
-        row_vals = sheet.row_values(cell.row)
+        row_vals = sheet.row_values(row_num)
 
         def g(col):
             idx = col - 1

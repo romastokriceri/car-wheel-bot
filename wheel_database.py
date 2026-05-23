@@ -1,23 +1,27 @@
 """
 wheel_database.py
-База даних VAG (VW / Audi / Škoda / SEAT / Cupra) + BMW + Mercedes
-для перевірки підходить чи ні конкретний диск.
+─────────────────
+Дані: wheel-size.com, wheelfitment.eu, sizemywheels.com + офіційні специфікації
 
-Структура запису:
-{
-  "model":   "VW Golf VII (5G) 2012–2020",
-  "pcd":     "5x112",
-  "et_min":  35,
-  "et_max":  50,
-  "dia":     57.1,           # мм, центральний отвір кузова
-  "zoll":    [16, 17, 18, 19],
-  "width_j": (6.5, 8.5),    # мін/макс ширина обода в J
-  "notes":   "ET45 stock; aftermarket ET35–50 OK з проставками або без",
-}
+Покриття:
+  VAG    — VW, Audi, Škoda, SEAT/Cupra
+  BMW    — 1er–7er, X1–X7
+  Mercedes — A/B/C/E/S-Klasse, GLC/GLE/GLS
+  Opel   — Astra, Insignia, Corsa, Zafira, Mokka
+  Ford   — Focus, Fiesta, Mondeo, Kuga, Puma
+  Toyota — Corolla, Camry, RAV4, C-HR, Yaris, Land Cruiser
+  Honda  — Civic, Accord, CR-V, HR-V
+  Mazda  — 3, 6, CX-5, CX-30
+  Hyundai/Kia — i30, Tucson, Santa Fe, Sportage, Stinger
+  Renault — Megane, Clio, Kadjar, Arkana
+  Volvo  — V40/V60/XC60/XC90
+  Porsche — 911, Cayenne, Macan, Panamera
+  Nissan  — Qashqai, X-Trail, Juke
+  Subaru  — Impreza, Forester, Outback
 
 Перевірка:
   ✅  pcd збігається + ET у діапазоні + DIA <= dia кузова + Zoll у списку
-  ⚠️  pcd збігається, але ET або Zoll поза діапазоном (можливо з проставками)
+  ⚠️  pcd збігається, але ET або Zoll поза діапазоном
   ❌  pcd не збігається або DIA завеликий
 """
 
@@ -31,17 +35,20 @@ class WheelSpec:
     pcd:     str
     et_min:  int
     et_max:  int
-    dia:     float          # макс. допустимий DIA (центральний отвір кузова)
+    dia:     float
     zoll:    list[int]
     width_j: tuple[float, float] = (6.0, 9.0)
     notes:   str = ""
 
 
-# ── VAG GROUP ─────────────────────────────────────────────────────────────────
-
 VAG_DB: list[WheelSpec] = [
 
-    # ── VW ────────────────────────────────────────────────────────────────────
+    # ══ VW ═══════════════════════════════════════════════════════════════════
+
+    WheelSpec("VW Polo V (6R/6C) 2009–2017",
+              pcd="5x100", et_min=35, et_max=46, dia=57.1,
+              zoll=[14, 15, 16, 17],
+              notes="Stock ET46 R15; aftermarket ET35–46 OK"),
 
     WheelSpec("VW Polo VI (AW) 2017–2023",
               pcd="5x100", et_min=38, et_max=46, dia=57.1,
@@ -51,12 +58,12 @@ VAG_DB: list[WheelSpec] = [
     WheelSpec("VW Golf IV (1J) 1997–2006",
               pcd="5x100", et_min=35, et_max=43, dia=57.1,
               zoll=[15, 16, 17, 18],
-              notes="Stock ET43 R15; Sport R17/18 ET35–38"),
+              notes="Stock ET43 R15; R4 R32 R18 ET35–38"),
 
     WheelSpec("VW Golf V (1K) 2003–2008",
               pcd="5x112", et_min=35, et_max=50, dia=57.1,
               zoll=[16, 17, 18, 19],
-              notes="Stock ET50 R16; aftermarket ET35–45 поширено"),
+              notes="Stock ET50 R16; aftermarket ET35–45"),
 
     WheelSpec("VW Golf VI (5K) 2008–2013",
               pcd="5x112", et_min=35, et_max=50, dia=57.1,
@@ -72,6 +79,11 @@ VAG_DB: list[WheelSpec] = [
               pcd="5x112", et_min=38, et_max=51, dia=57.1,
               zoll=[17, 18, 19, 20],
               notes="R18 ET38–51 stock; R20 ET40–51 OK"),
+
+    WheelSpec("VW Passat B5/B5.5 (3B/3BG) 1996–2005",
+              pcd="5x112", et_min=38, et_max=50, dia=57.1,
+              zoll=[15, 16, 17, 18],
+              notes="Stock ET38 R15; R17 ET45 OK"),
 
     WheelSpec("VW Passat B6/B7 (3C) 2005–2014",
               pcd="5x112", et_min=33, et_max=50, dia=57.1,
@@ -98,32 +110,67 @@ VAG_DB: list[WheelSpec] = [
               zoll=[17, 18, 19, 20],
               notes="R18 ET40–43 stock; R20 ET33–50 OK"),
 
-    WheelSpec("VW Touareg I/II (7L/7P) 2002–2018",
-              pcd="5x130", et_min=50, et_max=60, dia=71.6,
-              zoll=[17, 18, 19, 20, 21],
-              notes="5x130 специфічний для Porsche/Touareg"),
-
-    WheelSpec("VW Touareg III (CR7) 2018+",
-              pcd="5x112", et_min=33, et_max=50, dia=66.6,
-              zoll=[18, 19, 20, 21],
-              notes="Перейшов на 5x112; DIA 66.6 — потрібні кільця для 57.1"),
-
     WheelSpec("VW T-Roc (A1) 2017+",
               pcd="5x112", et_min=38, et_max=50, dia=57.1,
               zoll=[17, 18, 19],
               notes="R17 ET38–50 stock; R19 ET40–50 OK"),
 
+    WheelSpec("VW T-Cross (C11) 2018+",
+              pcd="5x100", et_min=38, et_max=46, dia=57.1,
+              zoll=[16, 17, 18],
+              notes="Stock ET38 R16; R18 ET40–46 OK"),
+
+    WheelSpec("VW Touareg I/II (7L/7P) 2002–2018",
+              pcd="5x130", et_min=50, et_max=60, dia=71.6,
+              zoll=[17, 18, 19, 20, 21],
+              notes="5x130 — Porsche/Touareg специфічний"),
+
+    WheelSpec("VW Touareg III (CR7) 2018+",
+              pcd="5x112", et_min=33, et_max=50, dia=66.6,
+              zoll=[18, 19, 20, 21],
+              notes="Перейшов на 5x112; DIA 66.6 — кільця для 57.1"),
+
+    WheelSpec("VW Sharan / SEAT Alhambra 2010+",
+              pcd="5x112", et_min=33, et_max=50, dia=57.1,
+              zoll=[16, 17, 18, 19],
+              notes="Stock ET42 R16; R18 ET33–50 OK"),
+
+    WheelSpec("VW Caddy III/IV 2004+",
+              pcd="5x112", et_min=45, et_max=55, dia=57.1,
+              zoll=[15, 16, 17, 18],
+              notes="Stock ET55 R15; ET45–55 OK"),
+
+    WheelSpec("VW Transporter T5/T6 2003+",
+              pcd="5x120", et_min=55, et_max=62, dia=65.1,
+              zoll=[16, 17, 18, 19, 20],
+              notes="DIA 65.1! Stock ET62 R16; aftermarket ET55–62"),
+
     WheelSpec("VW ID.3 (E11) 2019+",
               pcd="5x112", et_min=38, et_max=54, dia=57.1,
               zoll=[18, 19, 20, 21],
-              notes="R20 ET38–54 stock; ET40–54 aftermarket"),
+              notes="R20 ET38–54 stock"),
 
     WheelSpec("VW ID.4 / ID.5 2020+",
               pcd="5x112", et_min=38, et_max=54, dia=57.1,
               zoll=[19, 20, 21],
               notes="R21 ET38–54 stock"),
 
-    # ── AUDI ──────────────────────────────────────────────────────────────────
+    WheelSpec("VW ID.7 2023+",
+              pcd="5x112", et_min=38, et_max=54, dia=57.1,
+              zoll=[19, 20, 21],
+              notes="R20 ET38 stock"),
+
+    # ══ AUDI ══════════════════════════════════════════════════════════════════
+
+    WheelSpec("Audi A1 (8X) 2010–2018",
+              pcd="5x100", et_min=35, et_max=43, dia=57.1,
+              zoll=[15, 16, 17, 18],
+              notes="Stock ET43 R16; S1 R18 ET35–43 OK"),
+
+    WheelSpec("Audi A1 (GB) 2018+",
+              pcd="5x100", et_min=35, et_max=43, dia=57.1,
+              zoll=[16, 17, 18, 19],
+              notes="Stock ET43 R16; R18 ET35–43 OK"),
 
     WheelSpec("Audi A3 (8L) 1996–2003",
               pcd="5x100", et_min=35, et_max=43, dia=57.1,
@@ -145,6 +192,11 @@ VAG_DB: list[WheelSpec] = [
               zoll=[17, 18, 19, 20],
               notes="R18 ET38–52 stock; R20 ET40–52 OK"),
 
+    WheelSpec("Audi A4 B5 (8D) 1994–2001",
+              pcd="5x112", et_min=35, et_max=45, dia=57.1,
+              zoll=[15, 16, 17],
+              notes="Stock ET45 R15; R17 ET35 OK"),
+
     WheelSpec("Audi A4 B6/B7 (8E) 2000–2008",
               pcd="5x112", et_min=35, et_max=45, dia=57.1,
               zoll=[16, 17, 18],
@@ -153,12 +205,12 @@ VAG_DB: list[WheelSpec] = [
     WheelSpec("Audi A4 B8 (8K) 2007–2015",
               pcd="5x112", et_min=28, et_max=45, dia=66.6,
               zoll=[16, 17, 18, 19],
-              notes="DIA 66.6 — потрібні центрувальні кільця для 57.1; ET28–45"),
+              notes="DIA 66.6 — кільця для 57.1; ET28–45"),
 
     WheelSpec("Audi A4 B9 (8W) 2015+",
               pcd="5x112", et_min=28, et_max=45, dia=66.6,
               zoll=[17, 18, 19, 20],
-              notes="DIA 66.6; R19 ET28–45 stock; R20 ET33–45 OK"),
+              notes="DIA 66.6; R19 ET28–45 stock"),
 
     WheelSpec("Audi A5 (8T/8F) 2007–2016",
               pcd="5x112", et_min=28, et_max=45, dia=66.6,
@@ -168,7 +220,17 @@ VAG_DB: list[WheelSpec] = [
     WheelSpec("Audi A5 (F5) 2016+",
               pcd="5x112", et_min=28, et_max=45, dia=66.6,
               zoll=[18, 19, 20],
-              notes="DIA 66.6; R19 stock ET33; R20 ET28–45 OK"),
+              notes="DIA 66.6; R19 ET33 stock"),
+
+    WheelSpec("Audi A6 C5 (4B) 1997–2005",
+              pcd="5x112", et_min=35, et_max=45, dia=57.1,
+              zoll=[16, 17, 18],
+              notes="Stock ET45 R16; RS6 R18 ET35 OK"),
+
+    WheelSpec("Audi A6 C6 (4F) 2004–2011",
+              pcd="5x112", et_min=35, et_max=45, dia=66.6,
+              zoll=[17, 18, 19, 20],
+              notes="DIA 66.6; ET35–45 OK"),
 
     WheelSpec("Audi A6 C7 (4G) 2011–2018",
               pcd="5x112", et_min=28, et_max=45, dia=66.6,
@@ -179,6 +241,21 @@ VAG_DB: list[WheelSpec] = [
               pcd="5x112", et_min=28, et_max=45, dia=66.6,
               zoll=[18, 19, 20, 21],
               notes="DIA 66.6; R20 ET28–45 stock"),
+
+    WheelSpec("Audi A7 (4G/4K) 2010+",
+              pcd="5x112", et_min=28, et_max=45, dia=66.6,
+              zoll=[18, 19, 20, 21],
+              notes="DIA 66.6; R20 ET28–45 stock"),
+
+    WheelSpec("Audi A8 D4/D5 2009+",
+              pcd="5x112", et_min=25, et_max=45, dia=66.6,
+              zoll=[18, 19, 20, 21],
+              notes="DIA 66.6; R20 ET25–45 stock"),
+
+    WheelSpec("Audi Q2 (GA) 2016+",
+              pcd="5x112", et_min=38, et_max=50, dia=57.1,
+              zoll=[16, 17, 18, 19],
+              notes="Stock ET43 R17; R19 ET38–50 OK"),
 
     WheelSpec("Audi Q3 (8U) 2011–2018",
               pcd="5x112", et_min=35, et_max=50, dia=57.1,
@@ -198,14 +275,49 @@ VAG_DB: list[WheelSpec] = [
     WheelSpec("Audi Q5 (FY) 2017+",
               pcd="5x112", et_min=28, et_max=45, dia=66.6,
               zoll=[18, 19, 20, 21],
-              notes="DIA 66.6; R20 ET28–45 stock; кільця для 57.1"),
+              notes="DIA 66.6; R20 ET28–45 stock"),
+
+    WheelSpec("Audi Q7 (4L) 2005–2015",
+              pcd="5x130", et_min=50, et_max=60, dia=71.6,
+              zoll=[18, 19, 20, 21],
+              notes="5x130 — Porsche/Touareg PCD"),
+
+    WheelSpec("Audi Q7 (4M) 2015+",
+              pcd="5x112", et_min=25, et_max=45, dia=66.6,
+              zoll=[18, 19, 20, 21, 22],
+              notes="DIA 66.6; R20 ET25–45 stock"),
+
+    WheelSpec("Audi Q8 (4M) 2018+",
+              pcd="5x112", et_min=25, et_max=45, dia=66.6,
+              zoll=[20, 21, 22],
+              notes="DIA 66.6; R21 ET25–45 stock"),
+
+    WheelSpec("Audi TT (8N) 1998–2006",
+              pcd="5x100", et_min=35, et_max=43, dia=57.1,
+              zoll=[17, 18],
+              notes="5x100; TT 225 R17 ET35 OK"),
 
     WheelSpec("Audi TT (8J/8S) 2006+",
               pcd="5x112", et_min=38, et_max=52, dia=57.1,
               zoll=[17, 18, 19, 20],
               notes="Stock ET52 R17; TTS/TTRS R19 ET38–52 OK"),
 
-    # ── ŠKODA ─────────────────────────────────────────────────────────────────
+    WheelSpec("Audi e-tron / Q8 e-tron 2018+",
+              pcd="5x112", et_min=25, et_max=45, dia=66.6,
+              zoll=[19, 20, 21, 22],
+              notes="DIA 66.6; R20 ET25–45 stock"),
+
+    # ══ ŠKODA ══════════════════════════════════════════════════════════════════
+
+    WheelSpec("Škoda Fabia I/II (6Y/5J) 1999–2014",
+              pcd="5x100", et_min=38, et_max=46, dia=57.1,
+              zoll=[14, 15, 16, 17],
+              notes="Stock ET46 R14; R16 ET38–46 OK"),
+
+    WheelSpec("Škoda Fabia III/IV (NJ/PJ) 2014+",
+              pcd="5x100", et_min=38, et_max=46, dia=57.1,
+              zoll=[15, 16, 17, 18],
+              notes="Stock ET46 R15; R17 ET38–46 OK"),
 
     WheelSpec("Škoda Octavia I (1U) 1996–2010",
               pcd="5x100", et_min=35, et_max=43, dia=57.1,
@@ -227,7 +339,7 @@ VAG_DB: list[WheelSpec] = [
               zoll=[16, 17, 18, 19],
               notes="R17 ET38–51 stock; R19 ET40–51 OK"),
 
-    WheelSpec("Škoda Superb II (3T) 2008–2015",
+    WheelSpec("Škoda Superb I/II (3U/3T) 2001–2015",
               pcd="5x112", et_min=33, et_max=50, dia=57.1,
               zoll=[16, 17, 18, 19],
               notes="Stock ET42 R16; R18 ET33–50 OK"),
@@ -247,7 +359,22 @@ VAG_DB: list[WheelSpec] = [
               zoll=[17, 18, 19],
               notes="Stock ET38 R17; R19 ET40–50 OK"),
 
-    # ── SEAT / CUPRA ──────────────────────────────────────────────────────────
+    WheelSpec("Škoda Enyaq (5AZ) 2020+",
+              pcd="5x112", et_min=38, et_max=54, dia=57.1,
+              zoll=[19, 20, 21],
+              notes="R20 ET38–54 stock"),
+
+    # ══ SEAT / CUPRA ══════════════════════════════════════════════════════════
+
+    WheelSpec("SEAT Ibiza III/IV (6L/6J) 2002–2017",
+              pcd="5x100", et_min=35, et_max=46, dia=57.1,
+              zoll=[14, 15, 16, 17],
+              notes="Stock ET46 R15; FR R17 ET35–46 OK"),
+
+    WheelSpec("SEAT Ibiza V (KJ) 2017+",
+              pcd="5x100", et_min=38, et_max=46, dia=57.1,
+              zoll=[15, 16, 17, 18],
+              notes="Stock ET46 R16; FR R18 ET38–46 OK"),
 
     WheelSpec("SEAT Leon I (1M) 1999–2006",
               pcd="5x100", et_min=35, et_max=43, dia=57.1,
@@ -267,34 +394,79 @@ VAG_DB: list[WheelSpec] = [
     WheelSpec("SEAT Leon IV / Cupra Leon (KL) 2020+",
               pcd="5x112", et_min=38, et_max=51, dia=57.1,
               zoll=[17, 18, 19, 20],
-              notes="R18 ET38–51 stock; Cupra R19 ET40–51 OK"),
+              notes="R18 ET38–51 stock; Cupra R20 ET40–51 OK"),
 
     WheelSpec("SEAT Ateca / Cupra Ateca 2016+",
               pcd="5x112", et_min=33, et_max=50, dia=57.1,
               zoll=[17, 18, 19],
-              notes="Stock ET33 R17; R19 ET40–50 OK"),
+              notes="Stock ET33 R17; Cupra R19 ET40–50 OK"),
 
-    # ── BMW ───────────────────────────────────────────────────────────────────
+    WheelSpec("Cupra Formentor 2020+",
+              pcd="5x112", et_min=38, et_max=51, dia=57.1,
+              zoll=[18, 19, 20],
+              notes="Stock ET45 R18; R20 ET38–51 OK"),
+
+    WheelSpec("Cupra Born 2021+",
+              pcd="5x112", et_min=38, et_max=54, dia=57.1,
+              zoll=[18, 19, 20],
+              notes="Stock ET38 R18; R20 ET40–54 OK"),
+
+    # ══ BMW ════════════════════════════════════════════════════════════════════
+
+    WheelSpec("BMW 1er E81/E87 2004–2011",
+              pcd="5x120", et_min=20, et_max=47, dia=72.6,
+              zoll=[16, 17, 18],
+              notes="Stock ET47 R16; M-Sport R18 ET20–47 OK"),
+
+    WheelSpec("BMW 1er F20/F21 2011–2019",
+              pcd="5x120", et_min=25, et_max=47, dia=72.6,
+              zoll=[16, 17, 18, 19],
+              notes="Stock ET47 R16; M135i R18 ET25–47 OK"),
+
+    WheelSpec("BMW 1er F40 2019+",
+              pcd="5x112", et_min=30, et_max=45, dia=66.6,
+              zoll=[17, 18, 19],
+              notes="Перейшов на 5x112! DIA 66.6"),
+
+    WheelSpec("BMW 2er F22/F23/F45 2013–2021",
+              pcd="5x120", et_min=25, et_max=47, dia=72.6,
+              zoll=[17, 18, 19, 20],
+              notes="Stock ET47 R17; M240i R18 ET25–47 OK"),
+
+    WheelSpec("BMW 2er G42/U06 2021+",
+              pcd="5x112", et_min=30, et_max=45, dia=66.6,
+              zoll=[17, 18, 19, 20],
+              notes="5x112! DIA 66.6; R18 ET30–45 stock"),
 
     WheelSpec("BMW 3er E46 1998–2006",
               pcd="5x120", et_min=20, et_max=47, dia=72.6,
               zoll=[16, 17, 18, 19],
               notes="Stock ET47 R16; M3 R18 ET20–40 OK"),
 
-    WheelSpec("BMW 3er E90/E91/E92 2005–2012",
+    WheelSpec("BMW 3er E90/E91/E92/E93 2005–2012",
               pcd="5x120", et_min=20, et_max=47, dia=72.6,
               zoll=[16, 17, 18, 19],
               notes="Stock ET34 R17; M3 R18 ET20–40 OK"),
 
-    WheelSpec("BMW 3er F30/F31 2011–2018",
+    WheelSpec("BMW 3er F30/F31/F34 2011–2018",
               pcd="5x120", et_min=25, et_max=47, dia=72.6,
               zoll=[16, 17, 18, 19, 20],
               notes="Stock ET34 R17; M-Sport R19 ET25–47 OK"),
 
-    WheelSpec("BMW 3er G20 2018+",
+    WheelSpec("BMW 3er G20/G21 2018+",
               pcd="5x112", et_min=26, et_max=40, dia=66.6,
               zoll=[17, 18, 19, 20],
-              notes="Перейшов на 5x112! DIA 66.6; R19 ET26–40 stock"),
+              notes="5x112! DIA 66.6; R19 ET26–40 stock"),
+
+    WheelSpec("BMW 4er F32/F33/F36 2013–2020",
+              pcd="5x120", et_min=25, et_max=47, dia=72.6,
+              zoll=[17, 18, 19, 20],
+              notes="Stock ET34 R18; M4 R19 ET25–47 OK"),
+
+    WheelSpec("BMW 4er G22/G23/G26 2020+",
+              pcd="5x112", et_min=26, et_max=40, dia=66.6,
+              zoll=[18, 19, 20, 21],
+              notes="5x112! DIA 66.6; R19 ET26 stock"),
 
     WheelSpec("BMW 5er E60/E61 2003–2010",
               pcd="5x120", et_min=20, et_max=43, dia=72.6,
@@ -306,41 +478,494 @@ VAG_DB: list[WheelSpec] = [
               zoll=[17, 18, 19, 20],
               notes="Stock ET43 R17; M5 R20 ET20–33 OK"),
 
+    WheelSpec("BMW 5er G30/G31 2016+",
+              pcd="5x112", et_min=26, et_max=40, dia=66.6,
+              zoll=[17, 18, 19, 20],
+              notes="5x112! DIA 66.6; R18 ET26–40 stock"),
+
+    WheelSpec("BMW 6er E63/E64 2003–2010",
+              pcd="5x120", et_min=20, et_max=43, dia=72.6,
+              zoll=[18, 19, 20],
+              notes="Stock ET43 R18; M6 R19 ET20–33 OK"),
+
+    WheelSpec("BMW 7er E65/E66 2001–2008",
+              pcd="5x120", et_min=20, et_max=43, dia=72.6,
+              zoll=[18, 19, 20],
+              notes="Stock ET43 R18"),
+
+    WheelSpec("BMW 7er F01/F02 2008–2015",
+              pcd="5x120", et_min=20, et_max=43, dia=72.6,
+              zoll=[18, 19, 20],
+              notes="Stock ET43 R18; ET20–43 aftermarket"),
+
+    WheelSpec("BMW X1 E84 2009–2015",
+              pcd="5x120", et_min=30, et_max=47, dia=72.6,
+              zoll=[17, 18, 19],
+              notes="Stock ET47 R17; xDrive R18 ET30–47"),
+
+    WheelSpec("BMW X1 F48 2015–2022",
+              pcd="5x112", et_min=30, et_max=45, dia=66.6,
+              zoll=[17, 18, 19, 20],
+              notes="5x112! DIA 66.6; R18 ET30–45 stock"),
+
+    WheelSpec("BMW X2 F39 2017+",
+              pcd="5x112", et_min=30, et_max=45, dia=66.6,
+              zoll=[17, 18, 19, 20],
+              notes="5x112! DIA 66.6; R18 ET30–45 stock"),
+
+    WheelSpec("BMW X3 E83 2003–2010",
+              pcd="5x120", et_min=30, et_max=47, dia=72.6,
+              zoll=[17, 18, 19, 20],
+              notes="Stock ET47 R17; ET30–47 aftermarket"),
+
     WheelSpec("BMW X3 F25 2010–2017",
               pcd="5x120", et_min=25, et_max=43, dia=72.6,
               zoll=[17, 18, 19, 20],
               notes="Stock ET43 R17; M-Sport R20 ET25–43 OK"),
 
-    WheelSpec("BMW X5 F15 2013–2018",
+    WheelSpec("BMW X3 G01 / X4 G02 2017+",
+              pcd="5x112", et_min=26, et_max=40, dia=66.6,
+              zoll=[18, 19, 20, 21],
+              notes="5x112! DIA 66.6; R19 ET26–40 stock"),
+
+    WheelSpec("BMW X5 E53 1999–2006",
+              pcd="5x120", et_min=30, et_max=48, dia=74.1,
+              zoll=[17, 18, 19, 20],
+              notes="DIA 74.1; Stock ET48 R18"),
+
+    WheelSpec("BMW X5 E70/F15 2006–2018",
               pcd="5x120", et_min=25, et_max=48, dia=74.1,
               zoll=[18, 19, 20, 21],
-              notes="DIA 74.1; Stock ET48 R18; M-Sport R20 ET25–48 OK"),
+              notes="DIA 74.1; Stock ET48 R18; M-Sport R20"),
 
-    # ── MERCEDES ──────────────────────────────────────────────────────────────
+    WheelSpec("BMW X5 G05 / X6 G06 2018+",
+              pcd="5x112", et_min=26, et_max=40, dia=66.6,
+              zoll=[19, 20, 21, 22],
+              notes="5x112! DIA 66.6; R21 ET26–40 stock"),
+
+    # ══ MERCEDES ══════════════════════════════════════════════════════════════
+
+    WheelSpec("Mercedes A-Klasse W168 1997–2004",
+              pcd="5x112", et_min=35, et_max=50, dia=66.6,
+              zoll=[15, 16, 17],
+              notes="DIA 66.6; Stock ET50 R15"),
+
+    WheelSpec("Mercedes A-Klasse W169 2004–2012",
+              pcd="5x112", et_min=35, et_max=50, dia=66.6,
+              zoll=[15, 16, 17, 18],
+              notes="DIA 66.6; Stock ET50 R16; AMG R18 OK"),
+
+    WheelSpec("Mercedes A-Klasse W176/W177 2012+",
+              pcd="5x112", et_min=35, et_max=50, dia=66.6,
+              zoll=[16, 17, 18, 19, 20],
+              notes="DIA 66.6; AMG R18/R19 ET35–50 OK"),
+
+    WheelSpec("Mercedes B-Klasse W245/W246/W247 2005+",
+              pcd="5x112", et_min=35, et_max=50, dia=66.6,
+              zoll=[16, 17, 18, 19],
+              notes="DIA 66.6; Stock ET50 R16"),
+
+    WheelSpec("Mercedes C-Klasse W202 1993–2000",
+              pcd="5x112", et_min=35, et_max=50, dia=66.6,
+              zoll=[15, 16, 17],
+              notes="DIA 66.6; Stock ET45 R15"),
+
+    WheelSpec("Mercedes C-Klasse W203 2000–2007",
+              pcd="5x112", et_min=35, et_max=50, dia=66.6,
+              zoll=[16, 17, 18],
+              notes="DIA 66.6; AMG R18 ET35–50 OK"),
 
     WheelSpec("Mercedes C-Klasse W204 2007–2014",
               pcd="5x112", et_min=35, et_max=50, dia=66.6,
               zoll=[16, 17, 18, 19],
-              notes="DIA 66.6! ET35–50 OK; потрібні кільця для 57.1"),
+              notes="DIA 66.6! ET35–50 OK; кільця для 57.1"),
 
     WheelSpec("Mercedes C-Klasse W205 2014–2021",
               pcd="5x112", et_min=35, et_max=50, dia=66.6,
               zoll=[17, 18, 19, 20],
-              notes="DIA 66.6! ET35–50 OK; кільця для 57.1 обов'язкові"),
+              notes="DIA 66.6! ET35–50 OK; кільця для 57.1"),
+
+    WheelSpec("Mercedes C-Klasse W206 2021+",
+              pcd="5x112", et_min=35, et_max=50, dia=66.6,
+              zoll=[18, 19, 20],
+              notes="DIA 66.6; R18 ET35 stock"),
+
+    WheelSpec("Mercedes E-Klasse W210 1995–2002",
+              pcd="5x112", et_min=35, et_max=50, dia=66.6,
+              zoll=[15, 16, 17, 18],
+              notes="DIA 66.6; Stock ET45 R15"),
+
+    WheelSpec("Mercedes E-Klasse W211 2002–2009",
+              pcd="5x112", et_min=35, et_max=50, dia=66.6,
+              zoll=[16, 17, 18, 19],
+              notes="DIA 66.6; AMG R19 ET35–50 OK"),
 
     WheelSpec("Mercedes E-Klasse W212 2009–2016",
               pcd="5x112", et_min=35, et_max=50, dia=66.6,
               zoll=[17, 18, 19, 20],
               notes="DIA 66.6; ET35–50 OK"),
 
-    WheelSpec("Mercedes GLC X253 2015+",
+    WheelSpec("Mercedes E-Klasse W213 2016+",
+              pcd="5x112", et_min=35, et_max=50, dia=66.6,
+              zoll=[17, 18, 19, 20],
+              notes="DIA 66.6; R18 ET35 stock"),
+
+    WheelSpec("Mercedes GLA X156/H247 2013+",
+              pcd="5x112", et_min=35, et_max=50, dia=66.6,
+              zoll=[17, 18, 19, 20],
+              notes="DIA 66.6; AMG R19 ET35–50 OK"),
+
+    WheelSpec("Mercedes GLB X247 2019+",
+              pcd="5x112", et_min=35, et_max=50, dia=66.6,
+              zoll=[18, 19, 20],
+              notes="DIA 66.6; R18 ET35 stock"),
+
+    WheelSpec("Mercedes GLC X253/C253 2015+",
               pcd="5x112", et_min=35, et_max=50, dia=66.6,
               zoll=[18, 19, 20, 21],
               notes="DIA 66.6; ET35–50 OK; кільця для 57.1"),
+
+    WheelSpec("Mercedes GLE W166/C292/W167 2015+",
+              pcd="5x112", et_min=31, et_max=50, dia=66.6,
+              zoll=[19, 20, 21, 22],
+              notes="DIA 66.6; R20 ET31–50 stock"),
+
+    # ══ OPEL ══════════════════════════════════════════════════════════════════
+
+    WheelSpec("Opel Corsa C/D/E (X01/S07/E) 2000–2019",
+              pcd="4x100", et_min=35, et_max=49, dia=56.6,
+              zoll=[14, 15, 16, 17],
+              notes="DIA 56.6; Stock ET49 R15; OPC R17 ET35–49"),
+
+    WheelSpec("Opel Corsa F (X1.2) 2019+",
+              pcd="4x100", et_min=35, et_max=49, dia=56.6,
+              zoll=[16, 17, 18],
+              notes="DIA 56.6; Stock ET49 R16"),
+
+    WheelSpec("Opel Astra G (T98) 1998–2004",
+              pcd="5x110", et_min=35, et_max=49, dia=65.1,
+              zoll=[15, 16, 17],
+              notes="DIA 65.1; Stock ET49 R15; OPC R17 ET35"),
+
+    WheelSpec("Opel Astra H (A04) 2004–2009",
+              pcd="5x110", et_min=35, et_max=49, dia=65.1,
+              zoll=[16, 17, 18],
+              notes="DIA 65.1; Stock ET49 R16; OPC R18 ET35"),
+
+    WheelSpec("Opel Astra J (P10) 2009–2015",
+              pcd="5x110", et_min=35, et_max=49, dia=65.1,
+              zoll=[16, 17, 18, 19],
+              notes="DIA 65.1; Stock ET49 R16; OPC R19 ET35"),
+
+    WheelSpec("Opel Astra K (B16) 2015–2021",
+              pcd="5x105", et_min=38, et_max=45, dia=56.6,
+              zoll=[16, 17, 18],
+              notes="DIA 56.6; 5x105! Stock ET45 R16"),
+
+    WheelSpec("Opel Astra L 2021+",
+              pcd="5x108", et_min=27, et_max=41, dia=63.4,
+              zoll=[16, 17, 18, 19],
+              notes="DIA 63.4; 5x108! Stock ET41 R16"),
+
+    WheelSpec("Opel Insignia A/B (G09/Z18) 2008+",
+              pcd="5x110", et_min=35, et_max=50, dia=65.1,
+              zoll=[17, 18, 19, 20],
+              notes="DIA 65.1; Stock ET50 R17; OPC R20 ET35"),
+
+    WheelSpec("Opel Mokka A/B (J13) 2012+",
+              pcd="5x105", et_min=38, et_max=45, dia=56.6,
+              zoll=[17, 18, 19],
+              notes="DIA 56.6; 5x105! Stock ET45 R17"),
+
+    WheelSpec("Opel Zafira B/C (A05/P12) 2005+",
+              pcd="5x110", et_min=35, et_max=49, dia=65.1,
+              zoll=[16, 17, 18, 19],
+              notes="DIA 65.1; Stock ET49 R16; OPC R18 ET35"),
+
+    # ══ FORD ══════════════════════════════════════════════════════════════════
+
+    WheelSpec("Ford Fiesta VI/VII (JA8/AJ) 2008+",
+              pcd="4x108", et_min=37, et_max=52.5, dia=63.4,
+              zoll=[15, 16, 17, 18],
+              notes="DIA 63.4; Stock ET52.5 R15; ST R18 ET37"),
+
+    WheelSpec("Ford Focus II (DA3) 2004–2011",
+              pcd="5x108", et_min=40, et_max=52.5, dia=63.4,
+              zoll=[16, 17, 18],
+              notes="DIA 63.4; Stock ET52.5 R16; ST R18 ET40"),
+
+    WheelSpec("Ford Focus III (DYB) 2011–2018",
+              pcd="5x108", et_min=40, et_max=52.5, dia=63.4,
+              zoll=[16, 17, 18, 19],
+              notes="DIA 63.4; Stock ET52.5 R16; ST R19 ET40"),
+
+    WheelSpec("Ford Focus IV (DEH) 2018+",
+              pcd="5x108", et_min=40, et_max=52.5, dia=63.4,
+              zoll=[17, 18, 19, 20],
+              notes="DIA 63.4; Stock ET52.5 R17; ST R19 ET40"),
+
+    WheelSpec("Ford Mondeo IV/V (BA7/CD391) 2007+",
+              pcd="5x108", et_min=40, et_max=52.5, dia=63.4,
+              zoll=[17, 18, 19, 20],
+              notes="DIA 63.4; Stock ET52.5 R17"),
+
+    WheelSpec("Ford Kuga I/II/III (CBS/DM2/CX482) 2008+",
+              pcd="5x108", et_min=40, et_max=52.5, dia=63.4,
+              zoll=[17, 18, 19, 20],
+              notes="DIA 63.4; Stock ET52.5 R17; ST-Line R19 ET40"),
+
+    WheelSpec("Ford Puma (CX430) 2019+",
+              pcd="5x108", et_min=40, et_max=52.5, dia=63.4,
+              zoll=[17, 18, 19],
+              notes="DIA 63.4; Stock ET52.5 R17; ST R19 ET40"),
+
+    WheelSpec("Ford Mustang VI (S550) 2015+",
+              pcd="5x114.3", et_min=35, et_max=55, dia=70.5,
+              zoll=[18, 19, 20],
+              notes="DIA 70.5; Stock ET55 R18; GT350 R19 ET35"),
+
+    # ══ TOYOTA ════════════════════════════════════════════════════════════════
+
+    WheelSpec("Toyota Yaris XP10/XP130/XP210 1999+",
+              pcd="4x100", et_min=35, et_max=45, dia=54.1,
+              zoll=[14, 15, 16, 17],
+              notes="DIA 54.1; Stock ET45 R15; GR R17 ET35"),
+
+    WheelSpec("Toyota Corolla E120/E150/E210 2001+",
+              pcd="5x100", et_min=39, et_max=45, dia=54.1,
+              zoll=[15, 16, 17, 18],
+              notes="DIA 54.1; Stock ET45 R15; GR R18 ET39"),
+
+    WheelSpec("Toyota Camry XV50/XV70 2011+",
+              pcd="5x114.3", et_min=35, et_max=45, dia=60.1,
+              zoll=[16, 17, 18, 19],
+              notes="DIA 60.1; Stock ET45 R16; TRD R19 ET35"),
+
+    WheelSpec("Toyota RAV4 XA30/XA40/XA50 2005+",
+              pcd="5x114.3", et_min=35, et_max=45, dia=60.1,
+              zoll=[17, 18, 19, 20],
+              notes="DIA 60.1; Stock ET45 R17; TRD R20 ET35"),
+
+    WheelSpec("Toyota C-HR (AX10) 2016+",
+              pcd="5x114.3", et_min=35, et_max=45, dia=60.1,
+              zoll=[17, 18, 19],
+              notes="DIA 60.1; Stock ET45 R17; GR R19 ET35"),
+
+    WheelSpec("Toyota Land Cruiser 200 (J200) 2007–2021",
+              pcd="5x150", et_min=48, et_max=60, dia=110.1,
+              zoll=[18, 19, 20],
+              notes="DIA 110.1; 5x150! Stock ET60 R18"),
+
+    WheelSpec("Toyota GR86 / Subaru BRZ 2021+",
+              pcd="5x114.3", et_min=48, et_max=55, dia=56.1,
+              zoll=[17, 18, 19],
+              notes="DIA 56.1; Stock ET48 R17; TRD R18 ET48"),
+
+    # ══ HONDA ══════════════════════════════════════════════════════════════════
+
+    WheelSpec("Honda Civic VII/VIII/IX (EP/FD/FB) 2000–2015",
+              pcd="5x114.3", et_min=45, et_max=55, dia=64.1,
+              zoll=[15, 16, 17, 18],
+              notes="DIA 64.1; Stock ET55 R15; Type R R18 ET45"),
+
+    WheelSpec("Honda Civic X/XI (FC/FL) 2016+",
+              pcd="5x114.3", et_min=45, et_max=55, dia=64.1,
+              zoll=[16, 17, 18, 19, 20],
+              notes="DIA 64.1; Type R R20 ET45 stock"),
+
+    WheelSpec("Honda Accord VII/VIII/IX/X (CL/CM/CU/CV) 2002+",
+              pcd="5x114.3", et_min=45, et_max=55, dia=64.1,
+              zoll=[16, 17, 18, 19],
+              notes="DIA 64.1; Stock ET55 R16; Sport R18 ET45"),
+
+    WheelSpec("Honda CR-V III/IV/V (RE/RM/RW) 2006+",
+              pcd="5x114.3", et_min=45, et_max=55, dia=64.1,
+              zoll=[16, 17, 18, 19],
+              notes="DIA 64.1; Stock ET55 R16"),
+
+    WheelSpec("Honda HR-V (RU/RS) 2015+",
+              pcd="5x114.3", et_min=45, et_max=55, dia=64.1,
+              zoll=[16, 17, 18],
+              notes="DIA 64.1; Stock ET55 R16"),
+
+    # ══ MAZDA ══════════════════════════════════════════════════════════════════
+
+    WheelSpec("Mazda 3 BK/BL/BM/BP 2003+",
+              pcd="5x114.3", et_min=45, et_max=55, dia=67.1,
+              zoll=[16, 17, 18, 19],
+              notes="DIA 67.1; Stock ET50 R16; MPS/Turbo R18 ET45"),
+
+    WheelSpec("Mazda 6 GG/GH/GJ/GL 2002+",
+              pcd="5x114.3", et_min=45, et_max=55, dia=67.1,
+              zoll=[16, 17, 18, 19],
+              notes="DIA 67.1; Stock ET50 R16; MPS R18 ET45"),
+
+    WheelSpec("Mazda CX-5 KE/KF 2012+",
+              pcd="5x114.3", et_min=45, et_max=55, dia=67.1,
+              zoll=[17, 18, 19, 20],
+              notes="DIA 67.1; Stock ET50 R17; Turbo R19 ET45"),
+
+    WheelSpec("Mazda CX-30 (DM) 2019+",
+              pcd="5x114.3", et_min=45, et_max=55, dia=67.1,
+              zoll=[16, 17, 18],
+              notes="DIA 67.1; Stock ET50 R16; R18 ET45"),
+
+    WheelSpec("Mazda MX-5 ND 2015+",
+              pcd="5x114.3", et_min=45, et_max=55, dia=67.1,
+              zoll=[16, 17, 18],
+              notes="DIA 67.1; Stock ET50 R16"),
+
+    # ══ HYUNDAI / KIA ══════════════════════════════════════════════════════════
+
+    WheelSpec("Hyundai i30 FD/GD/PD 2007+",
+              pcd="5x114.3", et_min=45, et_max=52, dia=67.1,
+              zoll=[16, 17, 18, 19],
+              notes="DIA 67.1; Stock ET52 R16; N R19 ET45"),
+
+    WheelSpec("Hyundai Tucson TL/NX4 2015+",
+              pcd="5x114.3", et_min=48, et_max=52, dia=67.1,
+              zoll=[17, 18, 19, 20],
+              notes="DIA 67.1; Stock ET52 R17; N-Line R19 ET48"),
+
+    WheelSpec("Hyundai Santa Fe TM/MX5 2018+",
+              pcd="5x114.3", et_min=48, et_max=52, dia=67.1,
+              zoll=[18, 19, 20],
+              notes="DIA 67.1; Stock ET52 R18"),
+
+    WheelSpec("Kia Ceed I/II/III (ED/JD/CD) 2006+",
+              pcd="5x114.3", et_min=45, et_max=52, dia=67.1,
+              zoll=[16, 17, 18, 19],
+              notes="DIA 67.1; Stock ET52 R16; GT R18 ET45"),
+
+    WheelSpec("Kia Sportage III/IV/V (SL/QL/NQ5) 2010+",
+              pcd="5x114.3", et_min=48, et_max=52, dia=67.1,
+              zoll=[17, 18, 19, 20],
+              notes="DIA 67.1; Stock ET52 R17; GT-Line R19 ET48"),
+
+    WheelSpec("Kia Stinger (CK) 2017+",
+              pcd="5x114.3", et_min=40, et_max=52, dia=67.1,
+              zoll=[18, 19, 20],
+              notes="DIA 67.1; Stock ET52 R19 GT; ET40 aftermarket"),
+
+    # ══ RENAULT ════════════════════════════════════════════════════════════════
+
+    WheelSpec("Renault Clio III/IV (R0/BH) 2005–2019",
+              pcd="4x100", et_min=36, et_max=49, dia=60.1,
+              zoll=[15, 16, 17, 18],
+              notes="DIA 60.1; Stock ET49 R15; RS R18 ET36"),
+
+    WheelSpec("Renault Clio V (BJA) 2019+",
+              pcd="4x100", et_min=36, et_max=49, dia=60.1,
+              zoll=[16, 17, 18],
+              notes="DIA 60.1; Stock ET49 R16; RS Line R18 ET36"),
+
+    WheelSpec("Renault Megane II/III/IV (BM/DZ/B9) 2002+",
+              pcd="5x108", et_min=40, et_max=50, dia=60.1,
+              zoll=[16, 17, 18, 19, 20],
+              notes="DIA 60.1; Stock ET50 R16; RS R18 ET40"),
+
+    WheelSpec("Renault Kadjar (HFE) 2015+",
+              pcd="5x114.3", et_min=40, et_max=50, dia=66.1,
+              zoll=[17, 18, 19, 20],
+              notes="DIA 66.1; Stock ET50 R17"),
+
+    WheelSpec("Renault Arkana (XJA) 2019+",
+              pcd="5x114.3", et_min=40, et_max=50, dia=66.1,
+              zoll=[17, 18, 19],
+              notes="DIA 66.1; Stock ET50 R17"),
+
+    # ══ VOLVO ══════════════════════════════════════════════════════════════════
+
+    WheelSpec("Volvo V40 (525/526) 2012–2019",
+              pcd="5x108", et_min=40, et_max=50, dia=63.4,
+              zoll=[16, 17, 18, 19],
+              notes="DIA 63.4; Stock ET50 R16; R-Design R18 ET40"),
+
+    WheelSpec("Volvo V60/S60 I/II (155/157/224/227) 2010+",
+              pcd="5x108", et_min=40, et_max=50, dia=63.4,
+              zoll=[17, 18, 19, 20],
+              notes="DIA 63.4; Stock ET50 R17; Polestar R20 ET40"),
+
+    WheelSpec("Volvo XC60 (156/246) 2008+",
+              pcd="5x108", et_min=40, et_max=50, dia=63.4,
+              zoll=[17, 18, 19, 20, 21],
+              notes="DIA 63.4; Stock ET50 R17; R-Design R20 ET40"),
+
+    WheelSpec("Volvo XC90 (256) 2014+",
+              pcd="5x108", et_min=40, et_max=50, dia=63.4,
+              zoll=[19, 20, 21, 22],
+              notes="DIA 63.4; Stock ET50 R19; R-Design R21 ET40"),
+
+    # ══ PORSCHE ════════════════════════════════════════════════════════════════
+
+    WheelSpec("Porsche 911 (991/992) 2011+",
+              pcd="5x130", et_min=45, et_max=65, dia=71.6,
+              zoll=[19, 20, 21],
+              notes="5x130; Front ET45/Rear ET65 stock"),
+
+    WheelSpec("Porsche Cayenne I/II (9PA/92A) 2002–2017",
+              pcd="5x130", et_min=50, et_max=63, dia=71.6,
+              zoll=[18, 19, 20, 21],
+              notes="5x130; Stock ET63 R18; Turbo R21 ET50"),
+
+    WheelSpec("Porsche Cayenne III (9YA) 2018+",
+              pcd="5x130", et_min=50, et_max=63, dia=71.6,
+              zoll=[19, 20, 21, 22],
+              notes="5x130; Stock ET63 R19; Turbo R22 ET50"),
+
+    WheelSpec("Porsche Macan I (95B) 2013–2023",
+              pcd="5x112", et_min=26, et_max=45, dia=66.6,
+              zoll=[18, 19, 20, 21],
+              notes="5x112! DIA 66.6; Turbo R21 ET26–45"),
+
+    WheelSpec("Porsche Panamera I/II (970/971) 2009+",
+              pcd="5x130", et_min=50, et_max=65, dia=71.6,
+              zoll=[18, 19, 20, 21],
+              notes="5x130; Stock ET63 R18; Sport Turismo R21"),
+
+    # ══ NISSAN ══════════════════════════════════════════════════════════════════
+
+    WheelSpec("Nissan Qashqai J10/J11/J12 2006+",
+              pcd="5x114.3", et_min=40, et_max=50, dia=66.1,
+              zoll=[16, 17, 18, 19, 20],
+              notes="DIA 66.1; Stock ET50 R17; N-Sport R19 ET40"),
+
+    WheelSpec("Nissan X-Trail T30/T31/T32 2001+",
+              pcd="5x114.3", et_min=40, et_max=50, dia=66.1,
+              zoll=[16, 17, 18, 19, 20],
+              notes="DIA 66.1; Stock ET50 R17"),
+
+    WheelSpec("Nissan Juke (F15/F16) 2010+",
+              pcd="5x114.3", et_min=40, et_max=50, dia=66.1,
+              zoll=[16, 17, 18, 19],
+              notes="DIA 66.1; Stock ET50 R17; Nismo R19 ET40"),
+
+    # ══ SUBARU ══════════════════════════════════════════════════════════════════
+
+    WheelSpec("Subaru Impreza GC/GD/GE/GP 1992–2016",
+              pcd="5x100", et_min=48, et_max=55, dia=56.1,
+              zoll=[15, 16, 17, 18],
+              notes="DIA 56.1; Stock ET55 R15; WRX STI R17 ET48"),
+
+    WheelSpec("Subaru Impreza GK/GT/G5 2016+",
+              pcd="5x100", et_min=48, et_max=55, dia=56.1,
+              zoll=[16, 17, 18],
+              notes="DIA 56.1; Stock ET55 R16; Sport R18 ET48"),
+
+    WheelSpec("Subaru Forester SG/SH/SJ/SK 2002+",
+              pcd="5x100", et_min=48, et_max=55, dia=56.1,
+              zoll=[16, 17, 18, 19],
+              notes="DIA 56.1; Stock ET55 R16; XT R18 ET48"),
+
+    WheelSpec("Subaru Outback BP/BR/BS/BT 2003+",
+              pcd="5x100", et_min=48, et_max=55, dia=56.1,
+              zoll=[16, 17, 18, 19],
+              notes="DIA 56.1; Stock ET55 R16; XT R18 ET48"),
+
 ]
 
 
-# ── Пошук ─────────────────────────────────────────────────────────────────────
+# ══ Пошук ═════════════════════════════════════════════════════════════════════
 
 @dataclass
 class FitResult:
@@ -365,47 +990,34 @@ def check_fitment(
         issues:   list[str] = []
         warnings: list[str] = []
 
-        # PCD
         if spec.pcd != pcd:
             results.append(FitResult(spec, "❌", [f"PCD {pcd} ≠ {spec.pcd}"]))
             continue
 
-        # ET
         if et < spec.et_min or et > spec.et_max:
             if et < spec.et_min - 10 or et > spec.et_max + 10:
                 issues.append(f"ET{et} далеко поза діапазоном ET{spec.et_min}–{spec.et_max}")
             else:
-                warnings.append(f"ET{et} поза діапазоном ET{spec.et_min}–{spec.et_max} (можливо з проставками)")
+                warnings.append(f"ET{et} поза ET{spec.et_min}–{spec.et_max} (можливо з проставками)")
 
-        # Zoll
         if zoll not in spec.zoll:
             warnings.append(f"R{zoll} не в стандартному списку {spec.zoll}")
 
-        # DIA
-        dia_warn = ""
-        if dia and dia > spec.dia + 0.5:
-            issues.append(f"DIA {dia} > {spec.dia} — диск не сяде без переточки")
-        elif dia and abs(dia - spec.dia) > 0.5:
-            dia_warn = f"DIA {dia} ≠ {spec.dia} — потрібні центрувальні кільця"
-            warnings.append(dia_warn)
+        if dia:
+            if dia > spec.dia + 0.5:
+                issues.append(f"DIA {dia} > {spec.dia} — не сяде без переточки")
+            elif abs(dia - spec.dia) > 0.5:
+                warnings.append(f"DIA {dia} ≠ {spec.dia} — потрібні центрувальні кільця")
 
         if issues:
-            status = "❌"
-            reasons = issues + warnings
+            status, reasons = "❌", issues + warnings
         elif warnings:
-            status = "⚠️"
-            reasons = warnings
+            status, reasons = "⚠️", warnings
         else:
-            if dia_warn:
-                status = "⚠️"
-                reasons = [dia_warn]
-            else:
-                status = "✅"
-                reasons = []
+            status, reasons = "✅", []
 
         results.append(FitResult(spec, status, reasons))
 
-    # Сортуємо: ✅ → ⚠️ → ❌
     order = {"✅": 0, "⚠️": 1, "❌": 2}
     results.sort(key=lambda r: order[r.status])
     return results
@@ -418,18 +1030,13 @@ def format_fitment_report(
     dia: float | None = None,
     show_no_fit: bool = False,
 ) -> str:
-    """
-    Форматує звіт для Telegram (Markdown).
-    show_no_fit=False → не показує ❌ записи.
-    """
+    """Форматує звіт для Telegram (Markdown)."""
     results = check_fitment(pcd, et, zoll, dia)
 
     dia_str = f" DIA {dia}" if dia else ""
-    header = f"🔍 *Перевірка: {pcd} ET{et} R{zoll}{dia_str}*\n\n"
+    header  = f"🔍 *Перевірка: {pcd} ET{et} R{zoll}{dia_str}*\n\n"
 
-    lines_ok   = []
-    lines_warn = []
-    lines_bad  = []
+    lines_ok, lines_warn, lines_bad = [], [], []
 
     for r in results:
         name = r.spec.model
@@ -439,34 +1046,26 @@ def format_fitment_report(
                 line += f"\n    _{r.spec.notes}_"
             lines_ok.append(line)
         elif r.status == "⚠️":
-            reasons = "; ".join(r.reasons)
-            lines_warn.append(f"⚠️ {name}\n    _{reasons}_")
-        else:
-            if show_no_fit:
-                reasons = "; ".join(r.reasons)
-                lines_bad.append(f"❌ {name}: {reasons}")
+            lines_warn.append(f"⚠️ {name}\n    _{'; '.join(r.reasons)}_")
+        elif show_no_fit:
+            lines_bad.append(f"❌ {name}: {'; '.join(r.reasons)}")
 
     parts = [header]
     if lines_ok:
-        parts.append("*Підходить:*")
-        parts.extend(lines_ok)
-        parts.append("")
+        parts += ["*Підходить:*"] + lines_ok + [""]
     if lines_warn:
-        parts.append("*Можливо (перевір):*")
-        parts.extend(lines_warn)
-        parts.append("")
-    if lines_bad and show_no_fit:
-        parts.append("*Не підходить:*")
-        parts.extend(lines_bad)
+        parts += ["*Можливо (перевір):*"] + lines_warn + [""]
+    if lines_bad:
+        parts += ["*Не підходить:*"] + lines_bad
 
     if not lines_ok and not lines_warn:
         parts.append("😔 Жодного збігу в базі. Перевір PCD.")
 
-    parts.append("\n_Завжди перевіряй на reifendirekt.de або felgencenter.de_")
+    parts.append("\n_Завжди перевіряй на wheel-size.com або reifendirekt.de_")
     return "\n".join(parts)
 
 
-# ── Швидка перевірка з рядка ──────────────────────────────────────────────────
+# ══ Парсер рядка ══════════════════════════════════════════════════════════════
 
 import re as _re
 
@@ -474,31 +1073,26 @@ def parse_wheel_string(s: str) -> dict | None:
     """
     Парсить рядок типу:
       "5x112 ET40 R18 57.1"
-      "8.5J x 18 | 5x112 | ET40"
+      "8.5J x 18 | 5x112 | ET40 | DIA 57.1"
       "/fitment 5x112 ET35 18"
-    Повертає dict або None.
     """
     s = s.upper()
     result: dict = {}
 
-    # PCD: 4x100, 5x112, 6x139.7 ...
     m = _re.search(r"(\d)X(\d{2,5}\.?\d*)", s)
     if m:
         result["pcd"] = f"{m.group(1)}x{m.group(2).rstrip('.')}"
 
-    # ET
     m = _re.search(r"ET\s*(-?\d+)", s)
     if m:
         result["et"] = int(m.group(1))
 
-    # Zoll: R18, 18 ZOLL, x18, J18
     m = _re.search(r"(?:R|X\s*|J\s*|ZOLL\s*)(\d{2})", s)
     if not m:
         m = _re.search(r"\b(1[4-9]|2[0-4])\b", s)
     if m:
         result["zoll"] = int(m.group(1))
 
-    # DIA
     m = _re.search(r"(?:DIA|NAB|CB)[^\d]*(\d{2,3}\.?\d*)", s)
     if m:
         result["dia"] = float(m.group(1))

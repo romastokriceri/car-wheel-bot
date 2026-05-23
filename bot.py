@@ -262,15 +262,10 @@ async def cmd_post(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not tire:
         await update.message.reply_text(f"❌ {tire_id} не знайдено.")
         return
-    urls = get_gallery_urls(tire_id)
-    if not urls:
-        await update.message.reply_text(
-            f"⚠️ Немає фото для посту. Додай: /addphoto {tire_id}",
-            reply_markup=_menu_kb(),
-        )
-        return
     m = await update.message.reply_text("✍️ Генерую...")
-    tire["gallery_urls"] = urls
+    urls = get_gallery_urls(tire_id)
+    if urls:
+        tire["gallery_urls"] = urls
     post_text = generate_kleinanzeigen_post(tire)
     await m.delete()
     await update.message.reply_text(
@@ -791,6 +786,48 @@ async def _do_save(msg, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, chat_id:
     # 3. Google Sheets — записуємо рядок
     saved_id = add_tire(vision, price, set_count, tire_id=tire_id)
 
+    # 3b. Якщо є диски — записуємо в таблицю "Диски" з тим самим ID
+    if vision.get("hat_felgen"):
+        import re as _re
+        felgen_raw = vision.get("felgen") or ""
+        # Визначаємо тип: Alufelge або Stahlfelge
+        material = vision.get("felgen_material") or ""
+        if not material:
+            material = "Stahlfelge" if "stahl" in felgen_raw.lower() else "Alufelge"
+
+        # Парсимо рядок "7J x 17 | 5x112 | ET35" або окремі поля
+        pcd  = vision.get("felgen_lochkreis") or ""
+        et   = vision.get("felgen_einpresstiefe") or ""
+        zoll = vision.get("felgen_grosse") or ""
+
+        # Якщо окремих полів немає — витягуємо з felgen_raw
+        if not pcd:
+            m = _re.search(r"(\d+x[\d.]+)", felgen_raw)
+            if m: pcd = m.group(1)
+        if not et:
+            m = _re.search(r"(ET\s*\d+|IS\s*\d+)", felgen_raw, _re.IGNORECASE)
+            if m: et = m.group(1)
+        if not zoll:
+            m = _re.search(r"(\d{2})\s*(?:Zoll|")", felgen_raw, _re.IGNORECASE)
+            if not m:
+                m = _re.search(r"[Jx]\s*(\d{2})", felgen_raw)
+            if m: zoll = m.group(1)
+
+        felge_data = {
+            "felgen_marke": material,   # Alufelge / Stahlfelge
+            "felgen_modell": "",
+            "pcd":    pcd,
+            "et":     et,
+            "zoll":   zoll,
+            "dia":    vision.get("felgen_dia") or "",
+            "lochzahl": pcd.split("x")[0] if "x" in pcd else "",
+        }
+        try:
+            add_felge(felge_data, price, set_count, felge_id=saved_id)
+            logger.info(f"add_felge (auto from tire): id={saved_id} material={material} pcd={pcd}")
+        except Exception as e:
+            logger.error(f"add_felge auto error: {e}")
+
     # 4. Photos sheet — записуємо quick-фото
     if photo_url:
         ok = add_photo(saved_id, "quick", photo_url, index=0, public_id=photo_pid or "")
@@ -1015,21 +1052,10 @@ async def _generate_and_send_post(msg, ctx, tire_id: str, edit: bool = False):
         await msg.reply_text(f"❌ {tire_id} не знайдено.", reply_markup=_menu_kb())
         return
 
-    urls = get_gallery_urls(tire_id)
-    if not urls:
-        await msg.reply_text(
-            f"⚠️ Немає галерейних фото для *{tire_id}*.\n"
-            f"Додай фото через 📸 Додати фото.",
-            parse_mode="Markdown",
-            reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("📸 Додати фото", callback_data="menu_addphoto")],
-                [InlineKeyboardButton("🏠 Меню",        callback_data="menu_back")],
-            ]),
-        )
-        return
-
     prog = await msg.reply_text("✍️ Генерую оголошення...")
-    tire["gallery_urls"] = urls
+    urls = get_gallery_urls(tire_id)
+    if urls:
+        tire["gallery_urls"] = urls
     post_text = generate_kleinanzeigen_post(tire)
     await prog.delete()
 
@@ -1568,8 +1594,8 @@ async def cropphoto_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         await update.callback_query.answer()
         m = await update.callback_query.edit_message_text(
             "🖼 *Обробка фото*\n\n"
-            "Надішли одне або кілька фото.\n"
-            "Бот змінить розмір до *1600×1200* (Kleinanzeigen) і поверне назад.\n\n"
+            "Надішли фото або файл (HEIC, JPG, PNG).\n"
+            "Бот змінить розмір до *1600×1200* і поверне як файл.\n\n"
             "_/cancel — меню_",
             parse_mode="Markdown",
             reply_markup=InlineKeyboardMarkup([[
@@ -1580,8 +1606,8 @@ async def cropphoto_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     else:
         m = await update.message.reply_text(
             "🖼 *Обробка фото*\n\n"
-            "Надішли одне або кілька фото.\n"
-            "Бот змінить розмір до *1600×1200* і поверне назад.\n\n"
+            "Надішли фото або файл (HEIC, JPG, PNG).\n"
+            "Бот змінить розмір до *1600×1200* і поверне як файл.\n\n"
             "_/cancel — меню_",
             parse_mode="Markdown",
             reply_markup=InlineKeyboardMarkup([[
@@ -1593,23 +1619,40 @@ async def cropphoto_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 async def cropphoto_got_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    """Отримує фото, обробляє і повертає користувачу."""
+    """Отримує фото або файл (HEIC/PNG/JPG), обробляє і повертає користувачу."""
     if update.effective_user.id != ALLOWED_USER_ID:
         return ConversationHandler.END
 
     chat_id = update.effective_chat.id
     _track(ctx, update.message.message_id)
 
-    # Завантажуємо оригінал з Telegram
-    photo_file  = await update.message.photo[-1].get_file()
-    photo_bytes = bytes(await photo_file.download_as_bytearray())
+    # Визначаємо джерело: файл або стиснене фото
+    if update.message.document:
+        doc = update.message.document
+        mime = doc.mime_type or ""
+        allowed = ("image/jpeg", "image/png", "image/heic", "image/heif", "image/webp")
+        if not any(mime.startswith(m) for m in allowed):
+            m = await ctx.bot.send_message(
+                chat_id,
+                "⚠️ Підтримуються тільки зображення (JPG, PNG, HEIC, WEBP).\nНадішли ще раз.",
+            )
+            _track(ctx, m.message_id)
+            return CROP_WAIT
+        tg_file  = await doc.get_file()
+        filename = doc.file_name or "photo.jpg"
+    else:
+        tg_file  = await update.message.photo[-1].get_file()
+        filename = "photo.jpg"
+
+    photo_bytes = bytes(await tg_file.download_as_bytearray())
 
     # Обробляємо через image_processor
     processed = process_photo(photo_bytes)
 
     # Відправляємо назад як документ (без стиснення Telegram)
     processed_io = io.BytesIO(processed)
-    processed_io.name = "photo_1600x1200.jpg"
+    base_name = filename.rsplit(".", 1)[0]
+    processed_io.name = f"{base_name}_1600x1200.jpg"
 
     await ctx.bot.send_document(
         chat_id=chat_id,
@@ -1755,6 +1798,7 @@ def main():
         states={
             CROP_WAIT: [
                 MessageHandler(filters.PHOTO, cropphoto_got_photo),
+                MessageHandler(filters.Document.IMAGE, cropphoto_got_photo),
             ],
         },
         fallbacks=[CommandHandler("cancel", cancel)],
