@@ -1,20 +1,29 @@
+from __future__ import annotations
+
 import re
 import logging
-import anthropic
-from config import ANTHROPIC_API_KEY
-from wheel_database import check_fitment
 
 logger = logging.getLogger(__name__)
 
-_client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
+# ── OEM-марки (додавати "Original" в тайтл) ──────────────────────────────────
+
+_OEM_BRANDS = {"toyota", "bmw", "vw"}
+
+
+def _is_oem(marke: str) -> bool:
+    return marke.strip().lower() in _OEM_BRANDS
 
 
 # ── Визначення типу ───────────────────────────────────────────────────────────
 
 def _detect_type(item: dict) -> str:
     """Повертає: 'reifen' | 'felgen' | 'komplettraeder'"""
-    has_felgen = bool(item.get("hat_felgen") or item.get("pcd") or item.get("zoll"))
-    has_reifen = bool(item.get("grosse") or (item.get("marke") and not item.get("felgen_marke")))
+    has_felgen = bool(item.get("hat_felgen") or item.get("pcd") or item.get("zoll") or item.get("felgen_marke"))
+    has_reifen = bool(
+        (item.get("marke") and not item.get("felgen_marke"))
+        or item.get("profil_mm")
+        or item.get("dot")
+    )
 
     if has_felgen and has_reifen:
         return "komplettraeder"
@@ -23,19 +32,42 @@ def _detect_type(item: dict) -> str:
     return "reifen"
 
 
+# ── Нормалізація ET (BMW: IS24 → 24) ─────────────────────────────────────────
+
+def _parse_et(et_raw: str):
+    if not et_raw:
+        return None
+    cleaned = re.sub(r"(?i)^(ET|IS)\s*", "", str(et_raw).strip())
+    cleaned = re.sub(r"[^\d\-]", "", cleaned)
+    if cleaned.lstrip("-").isdigit():
+        return int(cleaned)
+    return None
+
+
+# ── ID без leading zeros ──────────────────────────────────────────────────────
+
+def _fmt_id(tid: str) -> str:
+    """'0021' → '21', '013' → '13', '5' → '5'"""
+    cleaned = re.sub(r"[^\d]", "", str(tid))
+    if cleaned.isdigit():
+        return str(int(cleaned))
+    return str(tid).strip()
+
+
 # ── Список авто з wheel_database ─────────────────────────────────────────────
 
 def _build_passend_section(item: dict) -> str:
-    """
-    Генерує блок 'Passend für' використовуючи check_fitment з wheel_database.
-    Показує тільки ✅ і ⚠️ моделі (без ❌).
-    """
+    try:
+        from wheel_database import check_fitment
+    except ImportError:
+        logger.warning("wheel_database не доступна")
+        return ""
+
     pcd_raw  = str(item.get("pcd")  or "").strip()
     et_raw   = str(item.get("et")   or "").strip()
     zoll_raw = str(item.get("zoll") or "").strip()
     dia_raw  = str(item.get("dia")  or "").strip()
 
-    # Якщо немає окремих полів — парсимо з рядка felgen
     if not pcd_raw or not zoll_raw:
         felgen_str = str(item.get("felgen") or "")
         if not pcd_raw:
@@ -49,23 +81,20 @@ def _build_passend_section(item: dict) -> str:
             if m:
                 zoll_raw = m.group(1)
         if not et_raw:
-            m = re.search(r"ET\s*(\d+)", felgen_str, re.IGNORECASE)
+            m = re.search(r"(?:ET|IS)\s*(\d+)", felgen_str, re.IGNORECASE)
             if m:
                 et_raw = m.group(1)
 
-    # Нормалізуємо ET: "ET40" → 40, "IS24" → пропускаємо для VAG бази
-    et_int = None
-    et_clean = re.sub(r"[^\d]", "", et_raw)
-    if et_clean.isdigit():
-        et_int = int(et_clean)
+    pcd_raw = re.sub(r"\s*[Хх×xX]\s*", "x", pcd_raw)
+    pcd_raw = re.sub(r"\s+", "", pcd_raw)
 
-    # Нормалізуємо Zoll
+    et_int = _parse_et(et_raw)
+
     zoll_int = None
     zoll_clean = re.sub(r"[^\d]", "", zoll_raw.split()[0] if zoll_raw else "")
     if zoll_clean.isdigit():
         zoll_int = int(zoll_clean)
 
-    # DIA
     dia_float = None
     dia_clean = re.sub(r"[^\d.]", "", dia_raw.split("/")[0] if dia_raw else "")
     try:
@@ -74,274 +103,264 @@ def _build_passend_section(item: dict) -> str:
     except ValueError:
         pass
 
-    # Якщо немає мінімальних даних — повертаємо стандартну фразу
-    if not pcd_raw or et_int is None or zoll_int is None:
-        logger.warning(f"_build_passend_section: недостатньо даних pcd={pcd_raw} et={et_raw} zoll={zoll_raw}")
-        return "Bitte selbst prüfen, ob die Felgen zu Ihrem Fahrzeug passen."
+    logger.info(
+        f"_build_passend_section: pcd={pcd_raw!r} et={et_raw!r}({et_int}) "
+        f"zoll={zoll_raw!r}({zoll_int}) dia={dia_raw!r}({dia_float})"
+    )
 
-    # Запит до wheel_database
+    if not pcd_raw or et_int is None or zoll_int is None:
+        logger.warning(
+            f"_build_passend_section: недостатньо даних "
+            f"pcd={pcd_raw!r} et={et_raw!r} zoll={zoll_raw!r}"
+        )
+        return ""
+
     results = check_fitment(pcd=pcd_raw, et=et_int, zoll=zoll_int, dia=dia_float)
+
+    logger.info(f"check_fitment повернув {len(results)} результатів")
 
     ok_models   = [r.spec.model for r in results if r.status == "✅"]
     warn_models = [r.spec.model for r in results if r.status == "⚠️"]
 
-    # Скорочуємо назви для оголошення: "VW Golf VII (5G) 2012–2020" → "VW Golf VII"
+    logger.info(f"ok={len(ok_models)} warn={len(warn_models)}")
+
     def shorten(name: str) -> str:
         return re.sub(r"\s*\([^)]*\)\s*\d{4}.*", "", name).strip()
 
-    # Дедупліковуємо скорочені назви
     seen = set()
     cars = []
-    for m in ok_models + warn_models:
-        short = shorten(m)
+    for name in ok_models + warn_models:
+        short = shorten(name)
         if short not in seen:
             seen.add(short)
             cars.append(short)
 
     if not cars:
-        return "Bitte selbst prüfen, ob die Felgen zu Ihrem Fahrzeug passen."
+        logger.warning("_build_passend_section: check_fitment не знайшов відповідних авто")
+        return ""
 
-    lines = ["Passend unter anderem für:"]
-    for car in cars[:10]:  # максимум 10 щоб не перевантажувати оголошення
+    lines = []
+    for car in cars[:10]:
         lines.append(f"▪ {car}")
-    lines.append("Bitte selbst prüfen, ob die Felgen zu Ihrem Fahrzeug passen.")
     return "\n".join(lines)
 
 
-# ── Промпти ───────────────────────────────────────────────────────────────────
+# ── Zustand варіації ─────────────────────────────────────────────────────────
 
-def _build_prompt_reifen(item: dict, index_str: str) -> str:
-    return f"""
-Erstelle eine Kleinanzeigen-Anzeige für gebrauchte REIFEN auf Deutsch.
-Nutze NUR diese Daten — erfinde nichts dazu:
+import hashlib
 
-Marke: {item.get("marke", "")}
-Modell: {item.get("modell", "")}
-Größe: {item.get("grosse", "")}
-DOT: {item.get("dot", "")}
-Saison: {item.get("saison", "")}
-Set: {item.get("set", "4")}x
-Profil: {item.get("profil_mm", "")} mm
-Lastindex: {index_str}
-Preis: {item.get("preis", "")}
-Zustand/Kommentar: {item.get("comment", "")}
-ID: {item.get("id", "")}
-
-Vorlage (exakt einhalten):
----
-{item.get("set", "4")}x [Marke] [Modell] [Größe] [Saison]
-
-Zum Verkauf stehen {item.get("set", "4")} [Marke] Reifen.
-
-Reifendaten:
-[Größe] [Lastindex] DOT [DOT] [Saison]
-Profil: [Profil] mm
-
-[1–2 ehrliche Sätze zum Zustand aus dem Kommentar. Keine Erfindungen.]
-
-✔ Keine sichtbaren Beschädigungen
-✔ Sofort einsatzbereit
-✔ Montage möglich
-
-Große Auswahl an gebrauchten Reifen und Alufelgen ständig auf Lager.
-Bei Interesse gerne melden. Schnelle Antwort.
-
-ID [ID]
----
-
-Antworte NUR mit dem fertigen Text. Kein Kommentar davor oder danach.
-"""
+def _zustand(item_id: str) -> str:
+    variants = [
+        "Guter gebrauchter Zustand.\nNormale Gebrauchsspuren vorhanden, keine Beschaedigungen.",
+        "Gepflegter Gebrauchtartikel in gutem Zustand.\nKleinere Gebrauchsspuren sind vorhanden.",
+        "Guter Zustand fuer das Alter.\nNormale Gebrauchsspuren und kleinere Kratzer vorhanden.",
+    ]
+    idx = int(hashlib.md5(str(item_id).encode()).hexdigest(), 16) % len(variants)
+    return variants[idx]
 
 
-def _build_prompt_felgen(item: dict, passend: str) -> str:
-    return f"""
-Erstelle eine Kleinanzeigen-Anzeige für gebrauchte FELGEN (OHNE Reifen) auf Deutsch.
-Nutze NUR diese Daten — erfinde nichts dazu:
+# ── Шаблонна генерація ────────────────────────────────────────────────────────
 
-Felgenmarke: {item.get("felgen_marke", "")}
-Felgenmodell / KBA: {item.get("felgen_modell", "")}
-Felgenbeschreibung: {item.get("felgen", "")}
-Zoll: {item.get("zoll", "")}
-PCD / Lochkreis: {item.get("pcd", "")}
-ET / Einpresstiefe: {item.get("et", "")}
-DIA / Nabenbohrung: {item.get("dia", "")}
-Anzahl Löcher: {item.get("lochzahl", "")}
-Set: {item.get("set", "4")}x
-Preis: {item.get("preis", "")}
-Zustand/Kommentar: {item.get("comment", "")}
-ID: {item.get("id", "")}
-
-Passend-Block (unverändert einfügen):
-{passend}
-
-Vorlage (exakt einhalten):
----
-{item.get("set", "4")}x [Felgenmarke] [Zoll] Zoll [PCD]
-
-Zum Verkauf stehen {item.get("set", "4")} [Felgenmarke] Felgen.
-
-Felgendaten:
-{item.get("felgen_marke", "")} {item.get("felgen_modell", "")}
-[Zoll] Zoll | [PCD] | [ET] | DIA [DIA] | [Lochzahl]-Loch
-Größe: {item.get("felgen", "")}
-
-[1–2 ehrliche Sätze zum Zustand aus dem Kommentar. Keine Erfindungen.]
-
-[Passend-Block exakt einfügen]
-
-✔ Montage möglich
-Große Auswahl an gebrauchten Reifen und Alufelgen ständig auf Lager.
-Bei Interesse gerne melden. Schnelle Antwort.
-
-ID [ID]
----
-
-Antworte NUR mit dem fertigen Text. Kein Kommentar davor oder danach.
-"""
+def _fmt(val, fallback="") -> str:
+    return str(val).strip() if val else fallback
 
 
-def _build_prompt_komplett(item: dict, index_str: str, passend: str) -> str:
-    return f"""
-Erstelle eine Kleinanzeigen-Anzeige für KOMPLETTRÄDER (Felgen MIT Reifen) auf Deutsch.
-Nutze NUR diese Daten — erfinde nichts dazu:
+def _post_reifen(item: dict, index_str: str) -> str:
+    s       = _fmt(item.get("set"), "4")
+    marke   = _fmt(item.get("marke"))
+    modell  = _fmt(item.get("modell"))
+    grosse  = _fmt(item.get("grosse"))
+    saison  = _fmt(item.get("saison"))
+    dot     = _fmt(item.get("dot"))
+    profil  = _fmt(item.get("profil_mm"))
+    tid     = _fmt_id(item.get("id", ""))
+    comment = _fmt(item.get("comment"))
 
-Felgenmarke: {item.get("felgen_marke", "")}
-Felgenmodell / KBA: {item.get("felgen_modell", "")}
-Felgenbeschreibung: {item.get("felgen", "")}
-Zoll: {item.get("zoll", "")}
-PCD / Lochkreis: {item.get("pcd", "")}
-ET / Einpresstiefe: {item.get("et", "")}
-DIA / Nabenbohrung: {item.get("dia", "")}
-Anzahl Löcher: {item.get("lochzahl", "")}
+    comment_block = f"\n{comment}\n" if comment else ""
 
-Reifenmarke: {item.get("marke", "")}
-Reifenmodell: {item.get("modell", "")}
-Reifengröße: {item.get("grosse", "")}
-DOT: {item.get("dot", "")}
-Saison: {item.get("saison", "")}
-Profil: {item.get("profil_mm", "")} mm
-Lastindex: {index_str}
+    # Список авто для Reifen (inline через кому)
+    passend = _build_passend_section(item)
+    if passend:
+        cars_inline = ", ".join(
+            line.lstrip("▪ ").strip() for line in passend.splitlines() if line.strip()
+        )
+        passend_block = f"\nPassend fuer viele Modelle, z. B.:\n{cars_inline} u. a.\n"
+    else:
+        passend_block = ""
 
-Set: {item.get("set", "4")}x
-Preis: {item.get("preis", "")}
-Zustand/Kommentar: {item.get("comment", "")}
-ID: {item.get("id", "")}
+    return (
+        f"{s}x {marke} {modell} {grosse} {saison}\n\n"
+        f"Zum Verkauf stehen {s} Sommerreifen der Premium-Marke {marke}.\n\n"
+        f"{marke} {modell}\n"
+        f"{grosse} {index_str}\n"
+        f"DOT {dot}\n"
+        f"Profil ca. {profil} mm\n"
+        f"{comment_block}\n"
+        f"Die Reifen befinden sich in einem sehr guten gebrauchten Zustand.\n\n"
+        f"✅ Keine Beschaedigungen\n"
+        f"✅ Keine Schnitte\n"
+        f"✅ Gleichmaessiges Profil\n"
+        f"✅ Sofort einsatzbereit\n"
+        f"{passend_block}\n"
+        f"✅ Montage moeglich\n"
+        f"✅ Abholung oder Lieferung moeglich\n\n"
+        f"Ausserdem haben wir eine grosse Auswahl an gebrauchten Reifen und Alufelgen auf Lager — fuer jedes Budget.\n\n"
+        f"Bei Fragen gerne melden.\n"
+        f"Schnelle Antwort.\n\n"
+        f"{tid}"
+    )
 
-Passend-Block (unverändert einfügen):
-{passend}
 
-Vorlage (exakt einhalten):
----
-{item.get("set", "4")}x [Felgenmarke] [Zoll] Zoll [PCD] mit [Saison]reifen [Reifengröße]
+def _post_felgen(item: dict, passend: str) -> str:
+    s      = _fmt(item.get("set"), "4")
+    marke  = _fmt(item.get("felgen_marke"))
+    zoll   = _fmt(item.get("zoll"))
+    pcd    = _fmt(item.get("pcd"))
+    et     = _fmt(item.get("et"))
+    dia    = _fmt(item.get("dia"))
+    loch   = _fmt(item.get("lochzahl"))
+    kba    = _fmt(item.get("felgen_modell"))
+    grosse = _fmt(item.get("grosse"))
+    tid    = _fmt_id(item.get("id", ""))
 
-Zum Verkauf stehen {item.get("set", "4")} [Felgenmarke] Kompletträder mit [Saison]reifen.
+    # ── Тайтл ──
+    original = "Original " if _is_oem(marke) else ""
+    title = f"{marke} Alufelgen {zoll}\" — {s} Stück"
 
-Felgendaten:
-{item.get("felgen_marke", "")} {item.get("felgen_modell", "")}
-[Zoll] Zoll | [PCD] | [ET] | DIA [DIA] | [Lochzahl]-Loch
+    # ── Felgendaten блок ──
+    felg_lines = ["Felgendaten:"]
+    if marke:
+        felg_lines.append(f"{original}{marke} Alufelgen")
+    if kba and kba not in ("-", ""):
+        kba_label = kba if kba.upper().startswith("KBA") else f"KBA {kba}"
+        felg_lines.append(kba_label)
+    if zoll:
+        felg_lines.append(f"{zoll} Zoll")
+    if et:
+        felg_lines.append(et)
+    if pcd:
+        felg_lines.append(pcd)
+    felg_lines.append("")
+    if dia:
+        felg_lines.append(f"DIA {dia}")
+    if loch:
+        felg_lines.append(f"{loch}-Loch")
+    if grosse:
+        felg_lines.append(f"Groesse: {grosse}")
+    felgendaten_block = "\n".join(felg_lines)
 
-Reifen:
-[Reifenmarke] [Reifenmodell] [Reifengröße] [Lastindex] DOT [DOT] [Saison]
-Profil: [Profil] mm
+    zustand = _zustand(tid)
+    passend_block = f"{passend}\n" if passend else ""
 
-[1–3 ehrliche Sätze zum Zustand von Felgen UND Reifen aus dem Kommentar. Keine Erfindungen.]
+    return (
+        f"{title}\n\n"
+        f"{felgendaten_block}\n\n\n"
+        f"Zustand:\n"
+        f"{zustand}\n\n\n"
+        f"Passend u.a. fuer:\n"
+        f"{passend_block}"
+        f"Bitte selbst pruefen, ob die Felgen zu Ihrem Fahrzeug passen.\n\n"
+        f"✅ Montage moeglich\n\n"
+        f"Grosse Auswahl an gebrauchten Reifen & Alufelgen laufend auf Lager.\n"
+        f"Bei Interesse gerne melden — schnelle Antwort!\n\n"
+        f"{tid}"
+    )
 
-[Passend-Block exakt einfügen]
 
-✔ Montage möglich
-Große Auswahl an gebrauchten Reifen und Alufelgen ständig auf Lager.
-Bei Interesse gerne melden. Schnelle Antwort.
+def _post_komplett(item: dict, index_str: str, passend: str) -> str:
+    s        = _fmt(item.get("set"), "4")
+    fmarke   = _fmt(item.get("felgen_marke"))
+    fmodell  = _fmt(item.get("felgen_modell"))
+    zoll     = _fmt(item.get("zoll"))
+    pcd      = _fmt(item.get("pcd"))
+    et       = _fmt(item.get("et"))
+    dia      = _fmt(item.get("dia"))
+    loch     = _fmt(item.get("lochzahl"))
+    rmarke   = _fmt(item.get("marke"))
+    rmodell  = _fmt(item.get("modell"))
+    grosse   = _fmt(item.get("grosse"))
+    saison   = _fmt(item.get("saison"))
+    dot      = _fmt(item.get("dot"))
+    profil   = _fmt(item.get("profil_mm"))
+    tid      = _fmt_id(item.get("id", ""))
+    comment  = _fmt(item.get("comment"))
 
-ID [ID]
----
+    # ── Тайтл ──
+    original = "Original " if _is_oem(fmarke) else ""
+    saison_label = saison + "reifen" if saison else "Reifen"
+    title = f"{s}x {original}{fmarke} Alufelgen {zoll} Zoll {saison_label} {grosse}"
 
-Antworte NUR mit dem fertigen Text. Kein Kommentar davor oder danach.
-"""
+    # ── Felgendaten блок ──
+    felg_lines = ["Felgendaten:"]
+    if fmarke:
+        felg_lines.append(f"{original}{fmarke} Alufelgen")
+    if fmodell and fmodell not in ("-", ""):
+        kba_label = fmodell if fmodell.upper().startswith("KBA") else f"KBA {fmodell}"
+        felg_lines.append(kba_label)
+    if zoll:
+        felg_lines.append(f"{zoll} Zoll")
+    if et:
+        felg_lines.append(et)
+    if pcd:
+        felg_lines.append(pcd)
+    felg_lines.append("")
+    if dia:
+        felg_lines.append(f"DIA {dia}")
+    if loch:
+        felg_lines.append(f"{loch}-Loch")
+    if grosse:
+        felg_lines.append(f"Groesse: {grosse}")
+    felgendaten_block = "\n".join(felg_lines)
+
+    comment_block = f"\n{comment}\n" if comment else ""
+    passend_block = f"{passend}\n" if passend else ""
+    zustand = _zustand(tid)
+
+    return (
+        f"{title}\n\n"
+        f"{felgendaten_block}\n\n"
+        f"Reifen:\n"
+        f"{rmarke} {rmodell}\n"
+        f"{grosse} {index_str}\n"
+        f"DOT {dot}\n"
+        f"Profil: {profil} mm\n"
+        f"{comment_block}\n\n"
+        f"Zustand:\n"
+        f"{zustand}\n\n\n"
+        f"Passend u.a. fuer:\n"
+        f"{passend_block}"
+        f"Bitte selbst pruefen, ob die Felgen zu Ihrem Fahrzeug passen.\n\n"
+        f"✅ Montage moeglich\n\n"
+        f"Grosse Auswahl an gebrauchten Reifen & Alufelgen laufend auf Lager.\n"
+        f"Bei Interesse gerne melden — schnelle Antwort!\n\n"
+        f"{tid}"
+    )
 
 
 # ── Головна функція ───────────────────────────────────────────────────────────
 
 def generate_kleinanzeigen_post(item: dict) -> str:
-    """
-    Генерує текст оголошення для Kleinanzeigen.
-    item — dict з get_tire_with_felgen().
-    Автоматично визначає тип: reifen / felgen / komplettraeder.
-    """
     belastung = item.get("belastung") or ""
     geschw    = item.get("geschw")    or ""
     index_str = f"{belastung}{geschw}".strip()
 
     item_type = _detect_type(item)
-    passend   = _build_passend_section(item) if item_type in ("felgen", "komplettraeder") else ""
 
-    logger.info(f"Generating post: ID={item.get('id')} type={item_type} passend_lines={passend.count(chr(10))}")
-
-    if item_type == "reifen":
-        prompt = _build_prompt_reifen(item, index_str)
-    elif item_type == "felgen":
-        prompt = _build_prompt_felgen(item, passend)
-    else:
-        prompt = _build_prompt_komplett(item, index_str, passend)
-
-    try:
-        response = _client.messages.create(
-            model="claude-sonnet-4-20250514",
-            max_tokens=900,
-            messages=[{"role": "user", "content": prompt}],
-        )
-        text = response.content[0].text.strip()
-        logger.info(f"Post generated: ID={item.get('id')} type={item_type}")
-        return text
-
-    except Exception as e:
-        logger.error(f"Post generation error: {e}")
-        return _fallback_post(item, item_type, index_str, passend)
-
-
-# ── Fallback (без API) ────────────────────────────────────────────────────────
-
-def _fallback_post(item: dict, item_type: str, index_str: str, passend: str) -> str:
-    s      = item.get("set", "4")
-    tid    = item.get("id", "")
-    comment = item.get("comment", "")
-
-    footer = (
-        f"\n{passend}\n\n" if passend else "\n"
-    ) + (
-        "✔ Montage möglich\n"
-        "Große Auswahl an gebrauchten Reifen und Alufelgen ständig auf Lager.\n"
-        "Bei Interesse gerne melden. Schnelle Antwort.\n\n"
-        f"ID {tid}"
+    logger.info(
+        f"generate_kleinanzeigen_post: ID={item.get('id')} type={item_type} "
+        f"pcd={item.get('pcd')!r} et={item.get('et')!r} zoll={item.get('zoll')!r}"
     )
 
+    passend = ""
+    if item_type in ("felgen", "komplettraeder"):
+        passend = _build_passend_section(item)
+
     if item_type == "reifen":
-        return (
-            f"{s}x {item.get('marke','')} {item.get('modell','')} {item.get('grosse','')} {item.get('saison','')}\n\n"
-            f"Zum Verkauf stehen {s} {item.get('marke','')} Reifen.\n\n"
-            f"Reifendaten:\n"
-            f"{item.get('grosse','')} {index_str} DOT {item.get('dot','')} {item.get('saison','')}\n"
-            f"Profil: {item.get('profil_mm','')} mm\n\n"
-            f"{comment}\n"
-            + footer
-        )
+        text = _post_reifen(item, index_str)
     elif item_type == "felgen":
-        return (
-            f"{s}x {item.get('felgen_marke','')} {item.get('zoll','')} Zoll {item.get('pcd','')}\n\n"
-            f"Zum Verkauf stehen {s} {item.get('felgen_marke','')} Felgen.\n\n"
-            f"Felgendaten:\n{item.get('felgen','')}\n\n"
-            f"{comment}\n"
-            + footer
-        )
+        text = _post_felgen(item, passend)
     else:
-        return (
-            f"{s}x {item.get('felgen_marke','')} {item.get('zoll','')} Zoll {item.get('pcd','')} "
-            f"mit {item.get('saison','')}reifen {item.get('grosse','')}\n\n"
-            f"Zum Verkauf stehen {s} Kompletträder.\n\n"
-            f"Felgendaten:\n{item.get('felgen','')}\n\n"
-            f"Reifen:\n"
-            f"{item.get('marke','')} {item.get('modell','')} {item.get('grosse','')} "
-            f"{index_str} DOT {item.get('dot','')} {item.get('saison','')}\n"
-            f"Profil: {item.get('profil_mm','')} mm\n\n"
-            f"{comment}\n"
-            + footer
-        )
+        text = _post_komplett(item, index_str, passend)
+
+    logger.info(f"Post generated: ID={item.get('id')} type={item_type}")
+    return text

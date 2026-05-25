@@ -5,12 +5,26 @@ image_processor.py
 - Ресайз до 1600x1200 (зберігає пропорції)
 - Конвертація в JPEG
 - Налаштування якості
+
+Залежності:
+    pip install pillow pillow-heif
 """
 from __future__ import annotations
 
 import io
 import logging
 from PIL import Image
+
+# Реєструє декодер HEIC/HEIF у Pillow — потрібно викликати один раз при імпорті.
+# Без цього Pillow не вміє читати .HEIC файли (помилка "cannot identify image file").
+try:
+    from pillow_heif import register_heif_opener
+    register_heif_opener()
+except ImportError:
+    logging.getLogger(__name__).warning(
+        "pillow-heif не встановлено — HEIC файли не підтримуються. "
+        "Встановіть: pip install pillow-heif"
+    )
 
 logger = logging.getLogger(__name__)
 

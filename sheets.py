@@ -11,8 +11,8 @@ from config import (
     # Felgen (Диски)
     FELGEN_SHEET_ID, FELGEN_SHEET_NAME,
     FCOL_ID, FCOL_MARKE, FCOL_MODELL, FCOL_SET, FCOL_STANDORT,
-    FCOL_PREIS, FCOL_PCD, FCOL_ET, FCOL_ZOLL, FCOL_DIA, FCOL_LOCHZAHL,
-    FCOL_PHOTO_FOLDER,
+    FCOL_PREIS, FCOL_GROSSE, FCOL_PCD, FCOL_ET, FCOL_ZOLL, FCOL_DIA, FCOL_LOCHZAHL,
+    FCOL_COMMENT, FCOL_PHOTO_FOLDER,  # ← додано FCOL_COMMENT
 )
 
 logger = logging.getLogger(__name__)
@@ -90,17 +90,11 @@ def get_next_id(sheet: gspread.Worksheet) -> str:
 
 
 def _build_felgen_str(vision_data: dict) -> str:
+    """В колонку Felgen пишемо тільки матеріал: Alufelge / Stahlfelge."""
     if vision_data.get("felgen"):
         return str(vision_data["felgen"])
     if vision_data.get("hat_felgen"):
-        parts = [
-            vision_data.get("felgen_grosse", ""),
-            vision_data.get("felgen_lochkreis", ""),
-            vision_data.get("felgen_einpresstiefe", ""),
-            vision_data.get("felgen_material", ""),
-        ]
-        parts = [p for p in parts if p]
-        return " | ".join(parts) if parts else "Ja"
+        return vision_data.get("felgen_material") or "Ja"
     return ""
 
 
@@ -236,6 +230,30 @@ def get_next_felge_id(sheet: gspread.Worksheet | None = None) -> str:
     return result
 
 
+def get_next_global_id() -> str:
+    """
+    Повертає наступний ID = max(всі ID в Tires, всі ID в Discs) + 1.
+    Гарантує унікальність між двома таблицями.
+    """
+    tire_sheet   = _get_sheet()
+    felgen_sheet = _get_felgen_sheet()
+
+    max_id = 0
+    for sheet in (tire_sheet, felgen_sheet):
+        ids = sheet.col_values(1)[1:]   # перша колонка, пропускаємо заголовок
+        for raw in ids:
+            try:
+                val = int(str(raw).strip())
+                if val > max_id:
+                    max_id = val
+            except (ValueError, TypeError):
+                pass
+
+    result = str(max_id + 1).zfill(4)
+    logger.info(f"get_next_global_id → {result}")
+    return result
+
+
 def add_felge(data: dict, price: str, set_count: str, felge_id: str) -> str:
     """
     Записує новий рядок у таблицю Диски.
@@ -258,7 +276,7 @@ def add_felge(data: dict, price: str, set_count: str, felge_id: str) -> str:
     row[cell(FCOL_SET)]          = set_count
     row[cell(FCOL_STANDORT)]     = data.get("standort") or ""
     row[cell(FCOL_PREIS)]        = f"{price},00€" if price else ""
-    # I(9) — порожня, пропускаємо (індекс 6 в масиві від C)
+    row[cell(FCOL_GROSSE)]       = data.get("grosse") or ""          # I: напр. "7,5J x 17"
     row[cell(FCOL_PCD)]          = data.get("pcd") or ""
     row[cell(FCOL_ET)]           = data.get("et") or ""
     row[cell(FCOL_ZOLL)]         = data.get("zoll") or ""
@@ -319,11 +337,13 @@ def get_felge_by_id(felge_id: str) -> dict | None:
             "set":          g(FCOL_SET),
             "standort":     g(FCOL_STANDORT),
             "preis":        g(FCOL_PREIS),
+            "grosse":       g(FCOL_GROSSE),          # I: ширина диска, напр. "7,5J x 17"
             "pcd":          raw_pcd,
             "et":           _parse_et(raw_et),
             "zoll":         raw_zoll,
             "dia":          _parse_dia(raw_dia),
             "lochzahl":     g(FCOL_LOCHZAHL),
+            "comment":      g(FCOL_COMMENT),
             "folder":       raw_folder or f"felgen/{fmt_id}",
         }
 
@@ -374,6 +394,7 @@ def get_tire_with_felgen(tire_id: str) -> dict | None:
         merged = {**tire}
         merged["hat_felgen"]    = True
         merged["felgen"]        = felge["felgen"]
+        merged["grosse"]        = felge.get("grosse") or merged.get("grosse") or ""
         merged["pcd"]           = felge["pcd"]
         merged["et"]            = felge["et"]
         merged["zoll"]          = felge["zoll"]
@@ -381,6 +402,9 @@ def get_tire_with_felgen(tire_id: str) -> dict | None:
         merged["lochzahl"]      = felge["lochzahl"]
         merged["felgen_marke"]  = felge["felgen_marke"]
         merged["felgen_modell"] = felge["felgen_modell"]
+        # comment: якщо є у дисків і немає у шини — беремо з дисків
+        if not merged.get("comment") and felge.get("comment"):
+            merged["comment"] = felge["comment"]
         # Якщо прайс у дисків заданий окремо — не перетираємо шинний прайс
         if not merged.get("preis") and felge.get("preis"):
             merged["preis"] = felge["preis"]
