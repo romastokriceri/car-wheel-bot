@@ -85,3 +85,18 @@ def process_photo(photo_bytes: bytes) -> bytes:
 def process_photos(photos: list[bytes]) -> list[bytes]:
     """Обробляє список фото. Зручно для gallery_photo."""
     return [process_photo(p) for p in photos]
+
+
+def process_photo_from_url(url: str) -> bytes | None:
+    """
+    Завантажує фото за URL і обробляє його.
+    Повертає оброблені байти JPEG або None у разі помилки.
+    """
+    import urllib.request
+    try:
+        with urllib.request.urlopen(url, timeout=15) as response:
+            photo_bytes = response.read()
+        return process_photo(photo_bytes)
+    except Exception as e:
+        logger.error(f"process_photo_from_url error ({url}): {e}")
+        return None

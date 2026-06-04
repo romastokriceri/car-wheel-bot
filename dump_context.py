@@ -17,7 +17,7 @@ INCLUDE_ROOT = [
     "requirements.txt",
 ]
 
-MAX_LINES = 120
+MAX_LINES = 500
 
 output = ["# PROJECT CONTEXT — carwheel-bot\n"]
 

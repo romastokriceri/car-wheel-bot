@@ -1,4 +1,3 @@
-from __future__ import annotations
 import os
 from dotenv import load_dotenv
 
@@ -17,99 +16,45 @@ GOOGLE_CREDENTIALS_FILE  = os.environ.get("GOOGLE_CREDENTIALS_FILE", "credential
 GEMINI_API_KEY           = os.environ["GEMINI_API_KEY"]
 ANTHROPIC_API_KEY        = os.environ["ANTHROPIC_API_KEY"]
 
-# ── Головна таблиця Tires ─────────────────────────────────────────────────────
-# A(1) = Status  ← ТІЛЬКИ РУЧНА
-# B(2) = Status (dropdown) ← ТІЛЬКИ РУЧНА
-# C(3) = ID
-# D(4) = Marke
-# E(5) = Modell
-# F(6) = Größe
-# G(7) = Dot
-# H(8) = Saison
-# I(9) = Set
-# J(10)= Durchschnitt (Profil mm)
-# K(11)= Belastungsindex
-# L(12)= Geschwindigkeitsindex
-# M(13)= Felgen
-# N(14)= Comment
-# O(15)= Preis
-# P(16)= Montage
-# Q(17)= AK_Link
-# R(18)= Verkaufsdatum
-# S(19)= Einkaufspreis
-# T(20)= Einkaufsdatum
-# U(21)= Photo_Folder
+# ── Основна таблиця шин ───────────────────────────────────────────────────────
 SHEET_NAME           = "Tires"
 
-COL_ID               = 3   # C
-COL_MARKE            = 4   # D
-COL_MODELL           = 5   # E
-COL_GROSSE           = 6   # F
-COL_DOT              = 7   # G
-COL_SAISON           = 8   # H
-COL_SET              = 9   # I
-COL_DURCHSCHNITT     = 10  # J
-COL_BELASTUNG        = 11  # K
-COL_GESCHW           = 12  # L
-COL_FELGEN           = 13  # M
-COL_COMMENT          = 14  # N
-COL_PREIS            = 15  # O
-COL_MONTAGE          = 16  # P
-COL_AK_LINK          = 17  # Q
-COL_VERKAUF_DAT      = 18  # R
-COL_EINKAUF_PR       = 19  # S
-COL_EINKAUF_DAT      = 20  # T
-COL_PHOTO_FOLDER     = 21  # U
+# Колонки (1-based):
+# A=Status, B=ID, C=Marke, D=Modell, E=Größe, F=Dot, G=Saison,
+# H=Set, I=Durchschnitt, J=Belastungsindex, K=Geschwindigkeitsindex,
+# L=Felgen, M=Coment, N=Preis, O=Montage, P=AK_Link,
+# Q=Verkaufsdatum, R=Einkaufspreis, S=Einkaufsdatum
+COL_STATUS           = 1   # A
+COL_ID               = 2   # B
+COL_MARKE            = 3   # C
+COL_MODELL           = 4   # D
+COL_GROSSE           = 5   # E
+COL_DOT              = 6   # F
+COL_SAISON           = 7   # G
+COL_SET              = 8   # H  ← кількість шин
+COL_DURCHSCHNITT     = 9   # I  ← середній залишок профілю (мм)
+COL_BELASTUNG        = 10  # J  ← Belastungsindex (напр. 102)
+COL_GESCHW           = 11  # K  ← Geschwindigkeitsindex (напр. V)
+COL_FELGEN           = 12  # L  ← чи є диски
+COL_COMMENT          = 13  # M
+COL_PREIS            = 14  # N
+COL_MONTAGE          = 15  # O
+COL_AK_LINK          = 16  # P
+COL_VERKAUF_DAT      = 17  # Q
+COL_EINKAUF_PR       = 18  # R
+COL_EINKAUF_DAT      = 19  # S
 
-ROW_WIDTH            = 21
+# ── Таблиця фото (окремий spreadsheet) ───────────────────────────────────────
+PHOTOS_SHEET_ID      = os.environ["PHOTOS_SHEET_ID"]   # 1ut80gviv1U2TaTi2SnvYUhVKemJkAIQOnVWAvsvV-sI
+PHOTOS_SHEET_NAME    = "Photos"                         # назва аркуша
 
-# ── Таблиця Photos ────────────────────────────────────────────────────────────
-PHOTOS_SHEET_ID      = os.environ["PHOTOS_SHEET_ID"]
-PHOTOS_SHEET_NAME    = "Photos"
-PHOTOS_DATA_START    = 3
-
+# Колонки photos-таблиці (1-based):
+# A=row#(auto), B=Tire_ID, C=Type, D=Cloudinary_ID, E=URL,
+# F=Uploaded_At, G=Used_In_Post, H=Index
 PCOL_TIRE_ID         = 2   # B
-PCOL_TYPE            = 3   # C
+PCOL_TYPE            = 3   # C  ← "quick" або "gallery"
 PCOL_CLOUDINARY_ID   = 4   # D
 PCOL_URL             = 5   # E
 PCOL_UPLOADED_AT     = 6   # F
 PCOL_USED_IN_POST    = 7   # G
-PCOL_INDEX           = 8   # H
-PCOL_WIDTH_HEIGHT    = 9   # I
-PCOL_FILE_SIZE       = 10  # J
-PCOL_NOTES           = 11  # K
-
-# ── Таблиця Диски (окремий spreadsheet) ───────────────────────────────────────
-# A(1)  = порожня
-# B(2)  = порожня
-# C(3)  = ID
-# D(4)  = Reifen  (марка диску, напр. "Autec", "BMW")
-# E(5)  = Modell  (KBA номер, напр. "KBA 52878")
-# F(6)  = Anzahl im Set
-# G(7)  = Standort
-# H(8)  = Preis
-# I(9)  = Größe   (напр. "7,5J x 17") ← раніше порожня
-# J(10) = PCD     (напр. "5x112")
-# K(11) = ET      (напр. "35" або "IS 24")
-# L(12) = Zoll    (напр. "18")
-# M(13) = DIA     (напр. "57.1" або "70.0mm X 57.1mm")
-# N(14) = Anzahl der Löcher
-# O(15) = Photo_Folder  (напр. "felgen/0022")
-# P(16) = Kommentar     ← НОВА КОЛОНКА
-FELGEN_SHEET_ID      = os.environ.get("FELGEN_SHEET_ID", "1ut80gviv1U2TaTi2SnvYUhVKemJkAIQOnVWAvsvV-sI")
-FELGEN_SHEET_NAME    = "Диски"
-
-FCOL_ID              = 3   # C
-FCOL_MARKE           = 4   # D
-FCOL_MODELL          = 5   # E
-FCOL_SET             = 6   # F
-FCOL_STANDORT        = 7   # G
-FCOL_PREIS           = 8   # H
-FCOL_GROSSE          = 9   # I  ← Größe диску (напр. "7,5J x 17")
-FCOL_PCD             = 10  # J
-FCOL_ET              = 11  # K
-FCOL_ZOLL            = 12  # L
-FCOL_DIA             = 13  # M
-FCOL_LOCHZAHL        = 14  # N
-FCOL_PHOTO_FOLDER    = 15  # O
-FCOL_COMMENT         = 16  # P  ← НОВА КОНСТАНТА
+PCOL_INDEX           = 8   # H  ← порядок в галереї (1, 2, 3...)

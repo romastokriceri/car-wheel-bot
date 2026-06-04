@@ -123,8 +123,388 @@ FIELD_LABELS = {
     "modell":    "Модель",
     "grosse":    "Розмір",
     "dot":       "DOT",
+    "saison":    "Сезон",
+    "profil_mm": "Профіль (мм)",
+    "belastung": "Belastungsindex",
+    "geschw":    "Geschw.index",
+    "felgen":    "Диски / Felgen",
+}
 
-... [1724 lines truncated]
+FIELD_HINTS = {
+    "saison":    ["Sommer", "Winter", "Ganzjahres"],
+    "profil_mm": ["4", "5", "6", "7", "8", "9", "10"],
+    "belastung": ["84", "87", "91", "94", "96", "98", "100", "102", "104", "106"],
+    "geschw":    ["H", "T", "V", "W", "Y"],
+}
+
+
+# ── Helpers: видалення повідомлень ────────────────────────────────────────────
+
+async def _delete_msg(bot, chat_id: int, msg_id: int) -> None:
+    try:
+        await bot.delete_message(chat_id=chat_id, message_id=msg_id)
+    except BadRequest:
+        pass
+
+
+async def _cleanup(ctx: ContextTypes.DEFAULT_TYPE, chat_id: int) -> None:
+    ids = ctx.user_data.pop("msgs_to_delete", [])
+    for mid in ids:
+        await _delete_msg(ctx.bot, chat_id, mid)
+
+
+def _track(ctx: ContextTypes.DEFAULT_TYPE, *msg_ids: int) -> None:
+    lst = ctx.user_data.setdefault("msgs_to_delete", [])
+    lst.extend(mid for mid in msg_ids if mid)
+
+
+# ── Меню ──────────────────────────────────────────────────────────────────────
+
+def _menu_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("➕ Додати шину",         callback_data="menu_add")],
+        [InlineKeyboardButton("📸 Додати фото",         callback_data="menu_addphoto")],
+        [InlineKeyboardButton("🖼 Обробити фото",       callback_data="menu_cropphoto")],
+        [InlineKeyboardButton("📝 Створити оголошення", callback_data="menu_post")],
+        [InlineKeyboardButton("🔍 Підбір дисків",       callback_data="menu_fitment")],
+        [InlineKeyboardButton("🛞 Додати диск",         callback_data="menu_add_felge")],
+        [InlineKeyboardButton("📋 Список товарів",      callback_data="menu_list")],
+    ])
+
+
+async def _send_menu(update: Update, ctx: ContextTypes.DEFAULT_TYPE,
+                     text: str = "🚗 *CarWheel Bot*\nОберіть дію:") -> None:
+    chat_id = update.effective_chat.id
+    await _cleanup(ctx, chat_id)
+    if update.callback_query:
+        try:
+            await update.callback_query.edit_message_text(
+                text, parse_mode="Markdown", reply_markup=_menu_kb()
+            )
+            return
+        except BadRequest:
+            pass
+    await ctx.bot.send_message(chat_id, text, parse_mode="Markdown", reply_markup=_menu_kb())
+
+
+def _auth(func):
+    async def wrapper(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+        if update.effective_user.id != ALLOWED_USER_ID:
+            return ConversationHandler.END
+        return await func(update, ctx)
+    wrapper.__name__ = func.__name__
+    return wrapper
+
+
+# ── /start ────────────────────────────────────────────────────────────────────
+
+@_auth
+async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    ctx.user_data.clear()
+    await _send_menu(update, ctx)
+    return ConversationHandler.END
+
+
+# ── /list ─────────────────────────────────────────────────────────────────────
+
+@_auth
+async def cmd_list(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    tires = get_recent_tires(10)
+    if not tires:
+        await update.message.reply_text("Таблиця порожня.", reply_markup=_menu_kb())
+        return
+    lines = ["*Останні товари:*\n"]
+    for t in tires:
+        raw = str(t.get("ID", "?"))
+        tid = raw.zfill(4) if raw.isdigit() else raw
+        lines.append(f"🔹 *{tid}* — {t.get('Marke','')} {t.get('Modell','')} "
+                     f"{t.get('Größe','')} | {t.get('Preis','')}")
+    await update.message.reply_text("\n".join(lines), parse_mode="Markdown", reply_markup=_menu_kb())
+
+
+@_auth
+async def cmd_info(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    args = ctx.args
+    if not args:
+        await update.message.reply_text("Використання: /info 0021")
+        return
+    tire_id = args[0].strip().zfill(4)
+    tire = get_tire_by_id(tire_id)
+    if not tire:
+        await update.message.reply_text(f"❌ {tire_id} не знайдено.")
+        return
+    quick = get_quick_url(tire_id)
+    gcnt  = photos_gallery_count(tire_id)
+    lines = [
+        f"*ID {tire['id']}*",
+        f"🔹 {tire['marke']} {tire['modell']} {tire['grosse']}",
+        f"🔹 DOT: {tire['dot']} | {tire['saison']} | {tire['set']}x",
+        f"🔹 Профіль: {tire['profil_mm']} мм | LI:{tire['belastung']} SI:{tire['geschw']}",
+    ]
+    if tire.get("felgen"):
+        lines.append(f"🔧 Диски: {tire['felgen']}")
+    lines += [
+        f"💶 {tire['preis']}",
+        f"📁 `{tire['folder']}`",
+        f"📸 Галерея: {gcnt} фото",
+    ]
+    if quick:
+        lines.append(f"🔗 [Quick photo]({quick})")
+    await update.message.reply_text("\n".join(lines), parse_mode="Markdown", reply_markup=_menu_kb())
+
+
+@_auth
+async def cmd_post(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    args = ctx.args
+    if not args:
+        await update.message.reply_text("Використання: /post 0021")
+        return
+    tire_id = args[0].strip().zfill(4)
+    tire = get_tire_with_felgen(tire_id)
+    if not tire:
+        await update.message.reply_text(f"❌ {tire_id} не знайдено.")
+        return
+    m = await update.message.reply_text("✍️ Генерую...")
+    urls = get_gallery_urls(tire_id)
+    if urls:
+        tire["gallery_urls"] = urls
+    post_text = generate_kleinanzeigen_post(tire)
+    await m.delete()
+    await update.message.reply_text(
+        f"```\n{post_text}\n```",
+        parse_mode="Markdown",
+        reply_markup=_menu_kb(),
+    )
+    mark_used_in_post(tire_id)
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# ADD TIRE
+# ═══════════════════════════════════════════════════════════════════════════════
+
+@_auth
+async def add_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    ctx.user_data.clear()
+    ctx.user_data["add_photos"] = []
+
+    chat_id = update.effective_chat.id
+    if update.callback_query:
+        await update.callback_query.answer()
+        m = await update.callback_query.edit_message_text(
+            "📸 *Надішли фото шини* (1–3 шт.)\n\n"
+            "Telegram групує фото — надішли одне або одразу кілька.\n"
+            "Коли всі фото в чаті — натисни *✅ Аналізувати*\n\n"
+            "_/cancel — меню_",
+            parse_mode="Markdown",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("✅ Аналізувати", callback_data="photos_done"),
+            ]]),
+        )
+        _track(ctx, m.message_id)
+    else:
+        m = await update.message.reply_text(
+            "📸 *Надішли фото шини* (1–3 шт.)\n\n"
+            "Telegram групує фото — надішли одне або одразу кілька.\n"
+            "Коли всі фото в чаті — натисни *✅ Аналізувати*\n\n"
+            "_/cancel — меню_",
+            parse_mode="Markdown",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("✅ Аналізувати", callback_data="photos_done"),
+            ]]),
+        )
+        _track(ctx, update.message.message_id, m.message_id)
+
+    return ADD_PHOTOS
+
+
+async def add_got_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if update.effective_user.id != ALLOWED_USER_ID:
+        return ConversationHandler.END
+
+    photo_file  = await update.message.photo[-1].get_file()
+    photo_bytes = bytes(await photo_file.download_as_bytearray())
+    photo_bytes = process_photo(photo_bytes)
+    ctx.user_data.setdefault("add_photos", []).append(photo_bytes)
+    _track(ctx, update.message.message_id)
+
+    count = len(ctx.user_data["add_photos"])
+
+    status_text = (
+        f"📷 *{count} фото* отримано\n\n"
+        + "\n".join(f"  {'✅' if i < count else '⬜'} Фото {i+1}" for i in range(max(count, 1)))
+        + "\n\n_Надішли ще або натисни Аналізувати_"
+    )
+    kb = InlineKeyboardMarkup([[
+        InlineKeyboardButton("✅ Аналізувати", callback_data="photos_done"),
+    ]])
+
+    status_msg_id = ctx.user_data.get("status_msg_id")
+    chat_id = update.effective_chat.id
+
+    if status_msg_id:
+        try:
+            await ctx.bot.edit_message_text(
+                chat_id=chat_id,
+                message_id=status_msg_id,
+                text=status_text,
+                parse_mode="Markdown",
+                reply_markup=kb,
+            )
+        except BadRequest:
+            m = await update.message.reply_text(status_text, parse_mode="Markdown", reply_markup=kb)
+            ctx.user_data["status_msg_id"] = m.message_id
+            _track(ctx, m.message_id)
+    else:
+        m = await update.message.reply_text(status_text, parse_mode="Markdown", reply_markup=kb)
+        ctx.user_data["status_msg_id"] = m.message_id
+        _track(ctx, m.message_id)
+
+    return ADD_PHOTOS
+
+
+async def photos_done_cb(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    chat_id = query.message.chat_id
+
+    photos = ctx.user_data.get("add_photos", [])
+    if not photos:
+        await query.answer("Спочатку надішли хоча б одне фото!", show_alert=True)
+        return ADD_PHOTOS
+
+    await query.edit_message_text(f"🔍 Аналізую {len(photos)} фото через Gemini...")
+
+    data = await analyze_tire_photos(photos)
+    ctx.user_data["vision"] = data or {}
+
+    if not data:
+        m = await query.message.reply_text(
+            "😕 Не вдалось розпізнати. Надішли інше фото або /cancel"
+        )
+        _track(ctx, m.message_id)
+        ctx.user_data["add_photos"] = []
+        return ADD_PHOTOS
+
+    return await _show_confirm(query.message, ctx, edit=True)
+
+
+# ── Confirm ───────────────────────────────────────────────────────────────────
+
+async def _show_confirm(msg, ctx: ContextTypes.DEFAULT_TYPE, edit: bool = False):
+    data    = ctx.user_data.get("vision", {})
+    summary = format_tire_summary(data)
+    text    = f"Знайдено:\n\n{summary}\n\n_Дані вірні?_"
+    kb = InlineKeyboardMarkup([[
+        InlineKeyboardButton("✅ Вірно",      callback_data="confirm_ok"),
+        InlineKeyboardButton("✏️ Виправити", callback_data="confirm_edit"),
+    ]])
+    if edit:
+        try:
+            await msg.edit_text(text, parse_mode="Markdown", reply_markup=kb)
+            return ADD_CONFIRM
+        except BadRequest:
+            pass
+    m = await msg.reply_text(text, parse_mode="Markdown", reply_markup=kb)
+    _track(ctx, m.message_id)
+    return ADD_CONFIRM
+
+
+async def confirm_cb(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+
+    if query.data == "confirm_ok":
+        data = ctx.user_data.get("vision", {})
+        if not data.get("hat_felgen") and not data.get("felgen_confirmed"):
+            await query.edit_message_text(
+                "🔧 *На фото є диски (Felgen)?*",
+                parse_mode="Markdown",
+                reply_markup=InlineKeyboardMarkup([[
+                    InlineKeyboardButton("✅ Так", callback_data="felgen_yes"),
+                    InlineKeyboardButton("❌ Ні",  callback_data="felgen_no"),
+                ]]),
+            )
+            return ADD_FELGEN
+
+        await query.edit_message_text(
+            "💶 *Введи ціну* (тільки число, напр. `140`)",
+            parse_mode="Markdown",
+        )
+        return ADD_PRICE
+
+    # confirm_edit
+    await query.edit_message_text(
+        "Яке поле виправити?",
+        reply_markup=_field_kb(),
+    )
+    return ADD_EDIT_FIELD
+
+
+def _field_kb() -> InlineKeyboardMarkup:
+    labels = list(FIELD_LABELS.items())
+    rows = []
+    for i in range(0, len(labels), 2):
+        row = []
+        for key, label in labels[i:i+2]:
+            row.append(InlineKeyboardButton(label, callback_data=f"field_{key}"))
+        rows.append(row)
+    return InlineKeyboardMarkup(rows)
+
+
+# ── Felgen ────────────────────────────────────────────────────────────────────
+
+async def felgen_cb(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+
+    if query.data == "felgen_no":
+        ctx.user_data["vision"]["hat_felgen"] = False
+        ctx.user_data["vision"]["felgen_confirmed"] = True
+        await query.edit_message_text("💶 *Введи ціну* (напр. `140`)", parse_mode="Markdown")
+        return ADD_PRICE
+
+    buttons = [[InlineKeyboardButton(s, callback_data=f"fg_{s}")] for s in FELGEN_SIZES]
+    buttons.append([InlineKeyboardButton("✏️ Ввести своє", callback_data="fg_custom")])
+    await query.edit_message_text(
+        "🔧 *Розмір дисків:*",
+        parse_mode="Markdown",
+        reply_markup=InlineKeyboardMarkup(buttons),
+    )
+    return ADD_FELGEN_VALUE
+
+
+async def felgen_value_cb(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+
+    if query.data == "fg_custom":
+        await query.edit_message_text(
+            "Введи розмір дисків (напр. `7J x 17 | 5x112 | ET35`):",
+            parse_mode="Markdown",
+        )
+        ctx.user_data["awaiting_felgen_text"] = True
+        return ADD_FELGEN_VALUE
+
+    value = query.data[3:]
+    ctx.user_data["vision"]["felgen"] = value
+    ctx.user_data["vision"]["hat_felgen"] = True
+    ctx.user_data["vision"]["felgen_confirmed"] = True
+    await query.edit_message_text("💶 *Введи ціну* (напр. `140`)", parse_mode="Markdown")
+    return ADD_PRICE
+
+
+async def felgen_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if update.effective_user.id != ALLOWED_USER_ID:
+        return ConversationHandler.END
+    if not ctx.user_data.get("awaiting_felgen_text"):
+        return ADD_FELGEN_VALUE
+
+    value = update.message.text.strip()
+    _track(ctx, update.message.message_id)
+    ctx.user_data["vision"]["felgen"] = value
+    ctx.user_data["vision"]["hat_felgen"] = True
+
+... [1344 lines truncated]
 ```
 
 
@@ -251,7 +631,88 @@ async def analyze_tire_photos(photos: list[bytes]) -> dict:
                 data["product_type"] = "tire"
             logger.warning(f"product_type missing — inferred: {data['product_type']}")
 
-... [83 lines truncated]
+        # Нормалізуємо KBA: очищаємо пробіли, перевіряємо формат HSN(4) + TSN(3)
+        kba_raw = data.get("kba")
+        if kba_raw and isinstance(kba_raw, str):
+            kba_clean = kba_raw.strip().upper()
+            parts = kba_clean.split()
+            if len(parts) == 2 and len(parts[0]) == 4 and len(parts[1]) == 3:
+                data["kba"] = f"{parts[0]} {parts[1]}"
+            else:
+                # Спроба витягти без пробілу: "0588AMF" → "0588 AMF"
+                kba_nospace = kba_clean.replace(" ", "")
+                if len(kba_nospace) == 7:
+                    data["kba"] = f"{kba_nospace[:4]} {kba_nospace[4:]}"
+                else:
+                    logger.warning(f"KBA format unrecognized, setting null: {kba_raw!r}")
+                    data["kba"] = None
+        else:
+            data["kba"] = None
+
+        # Синхронізуємо hat_felgen та зайві поля з product_type
+        if data["product_type"] == "tire":
+            data["hat_felgen"] = False
+            for key in ("felgen_grosse", "felgen_lochkreis", "felgen_einpresstiefe",
+                        "felgen_material", "felgen_dia"):
+                data[key] = None
+        elif data["product_type"] == "felge":
+            data["hat_felgen"] = True
+            for key in ("marke", "modell", "grosse", "dot", "saison",
+                        "profil_mm", "belastung", "geschw"):
+                data.setdefault(key, None)
+        elif data["product_type"] == "tire_with_felge":
+            data["hat_felgen"] = True
+
+        logger.info(f"Vision result ({len(photos)} photos): {data}")
+        return data
+
+    except json.JSONDecodeError as e:
+        logger.error(f"Vision JSON parse error: {e} | raw: {response.text[:200]}")
+        return {}
+    except Exception as e:
+        logger.error(f"Vision error: {e}")
+        return {}
+
+
+async def analyze_tire_photo(photo_bytes: bytes) -> dict:
+    return await analyze_tire_photos([photo_bytes])
+
+
+def format_tire_summary(data: dict) -> str:
+    """Форматує дані для показу в Telegram"""
+    def v(key, fallback="—"):
+        val = data.get(key)
+        return str(val) if val else fallback
+
+    lines = [
+        f"🔹 Марка:           *{v('marke')}*",
+        f"🔹 Модель:          *{v('modell')}*",
+        f"🔹 Розмір:          *{v('grosse')}*",
+        f"🔹 DOT:             *{v('dot')}*",
+        f"🔹 Сезон:           *{v('saison')}*",
+        f"🔹 Профіль:         *{v('profil_mm')} мм*",
+        f"🔹 Belastungsindex: *{v('belastung')}*",
+        f"🔹 Geschw.index:    *{v('geschw')}*",
+    ]
+
+    if data.get("kba"):
+        lines.append(f"🔹 KBA:             *{data['kba']}*")
+
+    if data.get("hat_felgen"):
+        lines.append("")
+        lines.append("🔧 *Felgen erkannt:*")
+        if data.get("felgen_grosse"):
+            lines.append(f"   Größe:         *{data['felgen_grosse']}*")
+        if data.get("felgen_lochkreis"):
+            lines.append(f"   Lochkreis:     *{data['felgen_lochkreis']}*")
+        if data.get("felgen_einpresstiefe"):
+            lines.append(f"   Einpresstiefe: *{data['felgen_einpresstiefe']}*")
+        if data.get("felgen_material"):
+            lines.append(f"   Material:      *{data['felgen_material']}*")
+        if data.get("felgen_dia"):
+            lines.append(f"   DIA:           *{data['felgen_dia']}*")
+
+    return "\n".join(lines)
 ```
 
 
@@ -377,8 +838,325 @@ def add_tire(vision_data: dict, price: str, set_count: str, tire_id: str) -> str
     row[cell(COL_SET)]          = set_count
     row[cell(COL_DURCHSCHNITT)] = vision_data.get("profil_mm") or ""
     row[cell(COL_BELASTUNG)]    = vision_data.get("belastung") or ""
+    row[cell(COL_GESCHW)]       = vision_data.get("geschw") or ""
+    row[cell(COL_FELGEN)]       = felgen_str
+    row[cell(COL_COMMENT)]      = vision_data.get("comment") or ""
+    row[cell(COL_PREIS)]        = f"{price},00€" if price else ""
+    row[cell(COL_PHOTO_FOLDER)] = folder_path
 
-... [319 lines truncated]
+    col_start = _col_letter(COL_ID)
+    col_end   = _col_letter(COL_PHOTO_FOLDER)
+    next_row  = len(sheet.col_values(COL_ID)) + 1
+    range_str = f"{col_start}{next_row}:{col_end}{next_row}"
+    sheet.update(range_str, [row], value_input_option="USER_ENTERED")
+    logger.info(f"add_tire: {range_str} id={tire_id} felgen='{felgen_str}'")
+    return tire_id
+
+
+def get_tire_by_id(tire_id: str) -> dict | None:
+    """Читає рядок з таблиці Tires по ID."""
+    try:
+        sheet = _get_sheet()
+        numeric_id = str(int(tire_id))
+        logger.info(f"get_tire_by_id({tire_id}): шукаємо '{numeric_id}' в колонці {COL_ID}")
+
+        # Надійніший пошук через col_values (працює і з числами і з рядками)
+        all_ids = sheet.col_values(COL_ID)
+        logger.info(f"get_tire_by_id({tire_id}): перші ID в таблиці: {all_ids[1:6]}")
+
+        row_num = None
+        for i, val in enumerate(all_ids):
+            cleaned = str(val).strip()
+            if cleaned in (numeric_id, tire_id):
+                row_num = i + 1
+                break
+
+        if row_num is None:
+            # Fallback через sheet.find
+            cell = None
+            for val in [numeric_id, tire_id]:
+                try:
+                    cell = sheet.find(val, in_column=COL_ID)
+                    if cell:
+                        row_num = cell.row
+                        break
+                except Exception:
+                    continue
+
+        if not row_num:
+            logger.warning(f"get_tire_by_id({tire_id}): не знайдено. Перші ID: {all_ids[1:6]}")
+            return None
+
+        row_vals = sheet.row_values(row_num)
+
+        def g(col):
+            idx = col - 1
+            return row_vals[idx] if idx < len(row_vals) else ""
+
+        fmt_id = _normalize_id(g(COL_ID))
+
+        return {
+            "id":        fmt_id,
+            "marke":     g(COL_MARKE),
+            "modell":    g(COL_MODELL),
+            "grosse":    g(COL_GROSSE),
+            "dot":       g(COL_DOT),
+            "saison":    g(COL_SAISON),
+            "set":       g(COL_SET),
+            "profil_mm": g(COL_DURCHSCHNITT),
+            "belastung": g(COL_BELASTUNG),
+            "geschw":    g(COL_GESCHW),
+            "felgen":    g(COL_FELGEN),
+            "comment":   g(COL_COMMENT),
+            "preis":     g(COL_PREIS),
+            "folder":    g(COL_PHOTO_FOLDER) or f"tires/{fmt_id}",
+        }
+    except Exception as e:
+        logger.error(f"get_tire_by_id({tire_id}): {e}")
+        return None
+
+
+def get_recent_tires(limit: int = 10) -> list[dict]:
+    try:
+        sheet = _get_sheet()
+        all_rows = sheet.get_all_records(
+            head=1,
+            default_blank="",
+            numericise_ignore=["all"],
+        )
+        valid = [r for r in all_rows if str(r.get("ID", "")).strip().isdigit()]
+        return valid[-limit:][::-1]
+    except Exception as e:
+        logger.error(f"get_recent_tires: {e}")
+        return []
+
+
+# ── FELGEN таблиця (Диски) ────────────────────────────────────────────────────
+
+def _get_felgen_sheet() -> gspread.Worksheet:
+    """Аркуш Диски (окремий spreadsheet)."""
+    return _get_client().open_by_key(FELGEN_SHEET_ID).worksheet(FELGEN_SHEET_NAME)
+
+
+def get_next_felge_id(sheet: gspread.Worksheet | None = None) -> str:
+    """Повертає наступний ID для таблиці Диски у форматі '0027'."""
+    if sheet is None:
+        sheet = _get_felgen_sheet()
+    all_vals = sheet.col_values(FCOL_ID)
+    numeric = [int(v) for v in all_vals if str(v).strip().isdigit()]
+    next_num = (max(numeric) + 1) if numeric else 1
+    result = str(next_num).zfill(4)
+    logger.info(f"get_next_felge_id -> {result}")
+    return result
+
+
+def get_next_global_id() -> str:
+    """
+    Повертає наступний ID = max(всі ID в Tires, всі ID в Discs) + 1.
+    Гарантує унікальність між двома таблицями.
+    """
+    tire_sheet   = _get_sheet()
+    felgen_sheet = _get_felgen_sheet()
+
+    max_id = 0
+    for sheet in (tire_sheet, felgen_sheet):
+        ids = sheet.col_values(1)[1:]   # перша колонка, пропускаємо заголовок
+        for raw in ids:
+            try:
+                val = int(str(raw).strip())
+                if val > max_id:
+                    max_id = val
+            except (ValueError, TypeError):
+                pass
+
+    result = str(max_id + 1).zfill(4)
+    logger.info(f"get_next_global_id → {result}")
+    return result
+
+
+def add_felge(data: dict, price: str, set_count: str, felge_id: str) -> str:
+    """
+    Записує новий рядок у таблицю Диски.
+    Пише від FCOL_ID(C=3) до FCOL_PHOTO_FOLDER(O=15).
+    Колонки A, B — не чіпаємо.
+    Повертає felge_id.
+    """
+    sheet       = _get_felgen_sheet()
+    folder_path = f"felgen/{felge_id}"
+
+    width = FCOL_PHOTO_FOLDER - FCOL_ID + 1
+    row   = [""] * width
+
+    def cell(col: int) -> int:
+        return col - FCOL_ID
+
+    row[cell(FCOL_ID)]           = int(felge_id)
+    row[cell(FCOL_MARKE)]        = data.get("felgen_marke") or data.get("marke") or ""
+    row[cell(FCOL_MODELL)]       = data.get("felgen_modell") or data.get("modell") or ""
+    row[cell(FCOL_SET)]          = set_count
+    row[cell(FCOL_STANDORT)]     = data.get("standort") or ""
+    row[cell(FCOL_PREIS)]        = f"{price},00€" if price else ""
+    row[cell(FCOL_GROSSE)]       = data.get("grosse") or ""          # I: напр. "7,5J x 17"
+    row[cell(FCOL_PCD)]          = data.get("pcd") or ""
+    row[cell(FCOL_ET)]           = data.get("et") or ""
+    row[cell(FCOL_ZOLL)]         = data.get("zoll") or ""
+    row[cell(FCOL_DIA)]          = data.get("dia") or ""
+    row[cell(FCOL_LOCHZAHL)]     = data.get("lochzahl") or ""
+    row[cell(FCOL_PHOTO_FOLDER)] = folder_path
+
+    col_start = _col_letter(FCOL_ID)
+    col_end   = _col_letter(FCOL_PHOTO_FOLDER)
+    next_row  = len(sheet.col_values(FCOL_ID)) + 1
+    range_str = f"{col_start}{next_row}:{col_end}{next_row}"
+    sheet.update(range_str, [row], value_input_option="USER_ENTERED")
+    logger.info(f"add_felge: {range_str} id={felge_id} pcd={data.get('pcd')} folder={folder_path}")
+    return felge_id
+
+
+def get_felge_by_id(felge_id: str) -> dict | None:
+    """
+    Шукає рядок у таблиці 'Диски' по ID.
+    Повертає dict з даними дисків або None якщо не знайдено.
+    """
+    try:
+        sheet = _get_felgen_sheet()
+        numeric_id = str(int(felge_id))
+
+        cell = None
+        for val in [numeric_id, felge_id]:
+            try:
+                cell = sheet.find(val, in_column=FCOL_ID)
+                if cell:
+                    break
+            except Exception:
+                continue
+
+        if not cell:
+            logger.info(f"get_felge_by_id({felge_id}): not found in Диски")
+            return None
+
+        row_vals = sheet.row_values(cell.row)
+
+        def g(col):
+            idx = col - 1
+            return row_vals[idx] if idx < len(row_vals) else ""
+
+        fmt_id   = _normalize_id(g(FCOL_ID))
+        raw_et   = g(FCOL_ET)
+        raw_dia  = g(FCOL_DIA)
+        raw_zoll = g(FCOL_ZOLL)
+        raw_pcd  = g(FCOL_PCD)
+
+        raw_folder = g(FCOL_PHOTO_FOLDER) if FCOL_PHOTO_FOLDER <= len(row_vals) else ""
+
+        result = {
+            "id":           fmt_id,
+            "hat_felgen":   True,
+            "felgen_marke": g(FCOL_MARKE),
+            "felgen_modell":g(FCOL_MODELL),
+            "set":          g(FCOL_SET),
+            "standort":     g(FCOL_STANDORT),
+            "preis":        g(FCOL_PREIS),
+            "grosse":       g(FCOL_GROSSE),          # I: ширина диска, напр. "7,5J x 17"
+            "pcd":          raw_pcd,
+            "et":           _parse_et(raw_et),
+            "zoll":         raw_zoll,
+            "dia":          _parse_dia(raw_dia),
+            "lochzahl":     g(FCOL_LOCHZAHL),
+            "comment":      g(FCOL_COMMENT),
+            "folder":       raw_folder or f"felgen/{fmt_id}",
+        }
+
+        # Будуємо зручний рядок felgen для промпту
+        # напр: "Autec KBA 52878 | 18 Zoll | 5x112 | ET35 | DIA 57.1 | 5-Loch"
+        parts = []
+        if result["felgen_marke"]:
+            parts.append(result["felgen_marke"])
+        if result["felgen_modell"]:
+            parts.append(result["felgen_modell"])
+        if raw_zoll:
+            parts.append(f"{raw_zoll} Zoll")
+        if raw_pcd:
+            parts.append(raw_pcd)
+        if result["et"]:
+            parts.append(result["et"])
+        if result["dia"]:
+            parts.append(f"DIA {result['dia']}")
+        if result["lochzahl"]:
+            parts.append(f"{result['lochzahl']}-Loch")
+
+        result["felgen"] = " | ".join(p for p in parts if p)
+
+        logger.info(f"get_felge_by_id({felge_id}): found → {result['felgen']}")
+        return result
+
+    except Exception as e:
+        logger.error(f"get_felge_by_id({felge_id}): {e}")
+        return None
+
+
+def get_tire_with_felgen(tire_id: str) -> dict | None:
+    """
+    Головна функція для post_generator.
+    1. Читає дані шини з Tires
+    2. Перевіряє таблицю Диски по тому ж ID
+    3. Якщо диск знайдено — мержить дані (Kompletträder)
+    4. Якщо тільки диск (шина порожня) — повертає тільки диск
+    5. Якщо тільки шина — повертає шину
+
+    Тип визначається автоматично в post_generator._detect_type()
+    """
+    tire  = get_tire_by_id(tire_id)
+    felge = get_felge_by_id(tire_id)
+
+    if tire and felge:
+        # Компл. колеса: мержимо, дані дисків мають пріоритет для felgen-полів
+        merged = {**tire}
+        merged["hat_felgen"]    = True
+        merged["felgen"]        = felge["felgen"]
+        merged["grosse"]        = felge.get("grosse") or merged.get("grosse") or ""
+        merged["pcd"]           = felge["pcd"]
+        merged["et"]            = felge["et"]
+        merged["zoll"]          = felge["zoll"]
+        merged["dia"]           = felge["dia"]
+        merged["lochzahl"]      = felge["lochzahl"]
+        merged["felgen_marke"]  = felge["felgen_marke"]
+        merged["felgen_modell"] = felge["felgen_modell"]
+        # comment: якщо є у дисків і немає у шини — беремо з дисків
+        if not merged.get("comment") and felge.get("comment"):
+            merged["comment"] = felge["comment"]
+        # Якщо прайс у дисків заданий окремо — не перетираємо шинний прайс
+        if not merged.get("preis") and felge.get("preis"):
+            merged["preis"] = felge["preis"]
+        logger.info(f"get_tire_with_felgen({tire_id}): Kompletträder")
+        return merged
+
+    if tire:
+        logger.info(f"get_tire_with_felgen({tire_id}): Reifen only")
+        return tire
+
+    if felge:
+        logger.info(f"get_tire_with_felgen({tire_id}): Felgen only")
+        return felge
+
+    logger.warning(f"get_tire_with_felgen({tire_id}): not found anywhere")
+    return None
+
+
+def get_recent_felgen(limit: int = 10) -> list[dict]:
+    """Повертає останні N записів з таблиці Диски."""
+    try:
+        sheet = _get_felgen_sheet()
+        all_rows = sheet.get_all_records(
+            head=1,
+            default_blank="",
+            numericise_ignore=["all"],
+        )
+        valid = [r for r in all_rows if str(r.get("ID", "")).strip().isdigit()]
+        return valid[-limit:][::-1]
+    except Exception as e:
+        logger.error(f"get_recent_felgen: {e}")
+        return []
 ```
 
 
@@ -504,8 +1282,39 @@ def get_photos(tire_id: str, photo_type: Optional[str] = None) -> list[dict]:
         return []
 
 
+def get_gallery_urls(tire_id: str) -> list[str]:
+    return [p["URL"] for p in get_photos(tire_id, "gallery") if p.get("URL")]
 
-... [33 lines truncated]
+
+def get_quick_url(tire_id: str) -> str:
+    photos = get_photos(tire_id, "quick")
+    return photos[0]["URL"] if photos else ""
+
+
+def get_gallery_count(tire_id: str) -> int:
+    return len(get_photos(tire_id, "gallery"))
+
+
+def mark_used_in_post(tire_id: str) -> bool:
+    try:
+        sheet = _get_sheet()
+        tid   = _fmt_id(tire_id)
+        all_vals = sheet.get_all_values()  # всі рядки як списки
+
+        for i, row in enumerate(all_vals):
+            sheet_row = i + 1
+            if sheet_row < PHOTOS_DATA_START:
+                continue
+            row_tid  = _fmt_id(str(row[PCOL_TIRE_ID - 1]) if len(row) >= PCOL_TIRE_ID else "")
+            row_type = row[PCOL_TYPE - 1] if len(row) >= PCOL_TYPE else ""
+            if row_tid == tid and row_type == "gallery":
+                sheet.update_cell(sheet_row, PCOL_USED_IN_POST, "TRUE")
+
+        logger.info(f"mark_used_in_post: done for {tid}")
+        return True
+    except Exception as e:
+        logger.error(f"mark_used_in_post error: {e}")
+        return False
 ```
 
 
@@ -724,7 +1533,251 @@ def _build_passend_section(item: dict) -> str:
 
     logger.info(f"check_fitment повернув {len(results)} результатів")
 
-... [246 lines truncated]
+    ok_models   = [r.spec.model for r in results if r.status == "✅"]
+    warn_models = [r.spec.model for r in results if r.status == "⚠️"]
+
+    logger.info(f"ok={len(ok_models)} warn={len(warn_models)}")
+
+    def shorten(name: str) -> str:
+        return re.sub(r"\s*\([^)]*\)\s*\d{4}.*", "", name).strip()
+
+    seen = set()
+    cars = []
+    for name in ok_models + warn_models:
+        short = shorten(name)
+        if short not in seen:
+            seen.add(short)
+            cars.append(short)
+
+    if not cars:
+        logger.warning("_build_passend_section: check_fitment не знайшов відповідних авто")
+        return ""
+
+    lines = []
+    for car in cars[:10]:
+        lines.append(f"▪ {car}")
+    return "\n".join(lines)
+
+
+# ── Zustand варіації ─────────────────────────────────────────────────────────
+
+import hashlib
+
+def _zustand(item_id: str) -> str:
+    variants = [
+        "Guter gebrauchter Zustand.\nNormale Gebrauchsspuren vorhanden, keine Beschaedigungen.",
+        "Gepflegter Gebrauchtartikel in gutem Zustand.\nKleinere Gebrauchsspuren sind vorhanden.",
+        "Guter Zustand fuer das Alter.\nNormale Gebrauchsspuren und kleinere Kratzer vorhanden.",
+    ]
+    idx = int(hashlib.md5(str(item_id).encode()).hexdigest(), 16) % len(variants)
+    return variants[idx]
+
+
+# ── Шаблонна генерація ────────────────────────────────────────────────────────
+
+def _fmt(val, fallback="") -> str:
+    return str(val).strip() if val else fallback
+
+
+def _post_reifen(item: dict, index_str: str) -> str:
+    s       = _fmt(item.get("set"), "4")
+    marke   = _fmt(item.get("marke"))
+    modell  = _fmt(item.get("modell"))
+    grosse  = _fmt(item.get("grosse"))
+    saison  = _fmt(item.get("saison"))
+    dot     = _fmt(item.get("dot"))
+    profil  = _fmt(item.get("profil_mm"))
+    tid     = _fmt_id(item.get("id", ""))
+    comment = _fmt(item.get("comment"))
+
+    comment_block = f"\n{comment}\n" if comment else ""
+
+    # Список авто для Reifen (inline через кому)
+    passend = _build_passend_section(item)
+    if passend:
+        cars_inline = ", ".join(
+            line.lstrip("▪ ").strip() for line in passend.splitlines() if line.strip()
+        )
+        passend_block = f"\nPassend fuer viele Modelle, z. B.:\n{cars_inline} u. a.\n"
+    else:
+        passend_block = ""
+
+    return (
+        f"{s}x {marke} {modell} {grosse} {saison}\n\n"
+        f"Zum Verkauf stehen {s} Sommerreifen der Premium-Marke {marke}.\n\n"
+        f"{marke} {modell}\n"
+        f"{grosse} {index_str}\n"
+        f"DOT {dot}\n"
+        f"Profil ca. {profil} mm\n"
+        f"{comment_block}\n"
+        f"Die Reifen befinden sich in einem sehr guten gebrauchten Zustand.\n\n"
+        f"✅ Keine Beschaedigungen\n"
+        f"✅ Keine Schnitte\n"
+        f"✅ Gleichmaessiges Profil\n"
+        f"✅ Sofort einsatzbereit\n"
+        f"{passend_block}\n"
+        f"✅ Montage moeglich\n"
+        f"✅ Abholung oder Lieferung moeglich\n\n"
+        f"Ausserdem haben wir eine grosse Auswahl an gebrauchten Reifen und Alufelgen auf Lager — fuer jedes Budget.\n\n"
+        f"Bei Fragen gerne melden.\n"
+        f"Schnelle Antwort.\n\n"
+        f"{tid}"
+    )
+
+
+def _post_felgen(item: dict, passend: str) -> str:
+    s      = _fmt(item.get("set"), "4")
+    marke  = _fmt(item.get("felgen_marke"))
+    zoll   = _fmt(item.get("zoll"))
+    pcd    = _fmt(item.get("pcd"))
+    et     = _fmt(item.get("et"))
+    dia    = _fmt(item.get("dia"))
+    loch   = _fmt(item.get("lochzahl"))
+    kba    = _fmt(item.get("felgen_modell"))
+    grosse = _fmt(item.get("grosse"))
+    tid    = _fmt_id(item.get("id", ""))
+
+    # ── Тайтл ──
+    original = "Original " if _is_oem(marke) else ""
+    title = f"{marke} Alufelgen {zoll}\" — {s} Stück"
+
+    # ── Felgendaten блок ──
+    felg_lines = ["Felgendaten:"]
+    if marke:
+        felg_lines.append(f"{original}{marke} Alufelgen")
+    if kba and kba not in ("-", ""):
+        kba_label = kba if kba.upper().startswith("KBA") else f"KBA {kba}"
+        felg_lines.append(kba_label)
+    if zoll:
+        felg_lines.append(f"{zoll} Zoll")
+    if et:
+        felg_lines.append(et)
+    if pcd:
+        felg_lines.append(pcd)
+    felg_lines.append("")
+    if dia:
+        felg_lines.append(f"DIA {dia}")
+    if loch:
+        felg_lines.append(f"{loch}-Loch")
+    if grosse:
+        felg_lines.append(f"Groesse: {grosse}")
+    felgendaten_block = "\n".join(felg_lines)
+
+    zustand = _zustand(tid)
+    passend_block = f"{passend}\n" if passend else ""
+
+    return (
+        f"{title}\n\n"
+        f"{felgendaten_block}\n\n\n"
+        f"Zustand:\n"
+        f"{zustand}\n\n\n"
+        f"Passend u.a. fuer:\n"
+        f"{passend_block}"
+        f"Bitte selbst pruefen, ob die Felgen zu Ihrem Fahrzeug passen.\n\n"
+        f"✅ Montage moeglich\n\n"
+        f"Grosse Auswahl an gebrauchten Reifen & Alufelgen laufend auf Lager.\n"
+        f"Bei Interesse gerne melden — schnelle Antwort!\n\n"
+        f"{tid}"
+    )
+
+
+def _post_komplett(item: dict, index_str: str, passend: str) -> str:
+    s        = _fmt(item.get("set"), "4")
+    fmarke   = _fmt(item.get("felgen_marke"))
+    fmodell  = _fmt(item.get("felgen_modell"))
+    zoll     = _fmt(item.get("zoll"))
+    pcd      = _fmt(item.get("pcd"))
+    et       = _fmt(item.get("et"))
+    dia      = _fmt(item.get("dia"))
+    loch     = _fmt(item.get("lochzahl"))
+    rmarke   = _fmt(item.get("marke"))
+    rmodell  = _fmt(item.get("modell"))
+    grosse   = _fmt(item.get("grosse"))
+    saison   = _fmt(item.get("saison"))
+    dot      = _fmt(item.get("dot"))
+    profil   = _fmt(item.get("profil_mm"))
+    tid      = _fmt_id(item.get("id", ""))
+    comment  = _fmt(item.get("comment"))
+
+    # ── Тайтл ──
+    original = "Original " if _is_oem(fmarke) else ""
+    saison_label = saison + "reifen" if saison else "Reifen"
+    title = f"{s}x {original}{fmarke} Alufelgen {zoll} Zoll {saison_label} {grosse}"
+
+    # ── Felgendaten блок ──
+    felg_lines = ["Felgendaten:"]
+    if fmarke:
+        felg_lines.append(f"{original}{fmarke} Alufelgen")
+    if fmodell and fmodell not in ("-", ""):
+        kba_label = fmodell if fmodell.upper().startswith("KBA") else f"KBA {fmodell}"
+        felg_lines.append(kba_label)
+    if zoll:
+        felg_lines.append(f"{zoll} Zoll")
+    if et:
+        felg_lines.append(et)
+    if pcd:
+        felg_lines.append(pcd)
+    felg_lines.append("")
+    if dia:
+        felg_lines.append(f"DIA {dia}")
+    if loch:
+        felg_lines.append(f"{loch}-Loch")
+    if grosse:
+        felg_lines.append(f"Groesse: {grosse}")
+    felgendaten_block = "\n".join(felg_lines)
+
+    comment_block = f"\n{comment}\n" if comment else ""
+    passend_block = f"{passend}\n" if passend else ""
+    zustand = _zustand(tid)
+
+    return (
+        f"{title}\n\n"
+        f"{felgendaten_block}\n\n"
+        f"Reifen:\n"
+        f"{rmarke} {rmodell}\n"
+        f"{grosse} {index_str}\n"
+        f"DOT {dot}\n"
+        f"Profil: {profil} mm\n"
+        f"{comment_block}\n\n"
+        f"Zustand:\n"
+        f"{zustand}\n\n\n"
+        f"Passend u.a. fuer:\n"
+        f"{passend_block}"
+        f"Bitte selbst pruefen, ob die Felgen zu Ihrem Fahrzeug passen.\n\n"
+        f"✅ Montage moeglich\n\n"
+        f"Grosse Auswahl an gebrauchten Reifen & Alufelgen laufend auf Lager.\n"
+        f"Bei Interesse gerne melden — schnelle Antwort!\n\n"
+        f"{tid}"
+    )
+
+
+# ── Головна функція ───────────────────────────────────────────────────────────
+
+def generate_kleinanzeigen_post(item: dict) -> str:
+    belastung = item.get("belastung") or ""
+    geschw    = item.get("geschw")    or ""
+    index_str = f"{belastung}{geschw}".strip()
+
+    item_type = _detect_type(item)
+
+    logger.info(
+        f"generate_kleinanzeigen_post: ID={item.get('id')} type={item_type} "
+        f"pcd={item.get('pcd')!r} et={item.get('et')!r} zoll={item.get('zoll')!r}"
+    )
+
+    passend = ""
+    if item_type in ("felgen", "komplettraeder"):
+        passend = _build_passend_section(item)
+
+    if item_type == "reifen":
+        text = _post_reifen(item, index_str)
+    elif item_type == "felgen":
+        text = _post_felgen(item, passend)
+    else:
+        text = _post_komplett(item, index_str, passend)
+
+    logger.info(f"Post generated: ID={item.get('id')} type={item_type}")
+    return text
 ```
 
 

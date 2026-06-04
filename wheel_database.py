@@ -965,6 +965,11 @@ VAG_DB: list[WheelSpec] = [
 ]
 
 
+# ══ Зведена база (всі авто) ════════════════════════════════════════════════════
+
+ALL_DB: list[WheelSpec] = VAG_DB
+
+
 # ══ Пошук ═════════════════════════════════════════════════════════════════════
 
 @dataclass
@@ -986,7 +991,7 @@ def check_fitment(
     """
     results: list[FitResult] = []
 
-    for spec in VAG_DB:
+    for spec in ALL_DB:
         issues:   list[str] = []
         warnings: list[str] = []
 
@@ -1063,6 +1068,102 @@ def format_fitment_report(
 
     parts.append("\n_Завжди перевіряй на wheel-size.com або reifendirekt.de_")
     return "\n".join(parts)
+
+
+# ══ Реверсний пошук: авто → параметри диска ══════════════════════════════════
+
+import re as _re2
+
+def search_by_car(query: str) -> list[WheelSpec]:
+    """
+    Шукає авто в ALL_DB за назвою (нечутливо до регістру, частковий збіг).
+    Повертає список WheelSpec що відповідають запиту.
+
+    Приклади запитів:
+      "BMW 3er E46"   → точний збіг по моделі
+      "Golf 7"        → знайде VW Golf VII (5G)
+      "octavia"       → всі Octavia
+      "5x112 ET40"    → не для цієї функції, використовуй parse_wheel_string
+    """
+    q = query.strip().lower()
+
+    # Нормалізація популярних скорочень
+    aliases = {
+        r"\bgolf\s*7\b":       "golf vii",
+        r"\bgolf\s*6\b":       "golf vi",
+        r"\bgolf\s*5\b":       "golf v",
+        r"\bgolf\s*4\b":       "golf iv",
+        r"\bgolf\s*8\b":       "golf viii",
+        r"\b3er\b":            "3er",
+        r"\b5er\b":            "5er",
+        r"\b7er\b":            "7er",
+        r"\baudi\s*a3\b":      "audi a3",
+        r"\baudi\s*a4\b":      "audi a4",
+        r"\bocty\b":           "octavia",
+        r"\bskoda\b":          "škoda",
+        r"\bskoda\b":          "škoda",
+        r"\bmerce\b":          "mercedes",
+        r"\bmerc\b":           "mercedes",
+        r"\bopel\s*astra\s*g\b": "astra g",
+        r"\bopel\s*astra\s*h\b": "astra h",
+        r"\bopel\s*astra\s*j\b": "astra j",
+        r"\bopel\s*astra\s*k\b": "astra k",
+    }
+    for pattern, replacement in aliases.items():
+        q = _re2.sub(pattern, replacement, q)
+
+    found = []
+    for spec in ALL_DB:
+        name_lower = spec.model.lower()
+        # Перевіряємо кожне слово запиту (всі мають бути присутні)
+        words = [w for w in _re2.split(r"[\s/\-]+", q) if w]
+        if all(w in name_lower for w in words):
+            found.append(spec)
+
+    return found
+
+
+def format_car_search_report(query: str, found: list[WheelSpec]) -> str:
+    """
+    Форматує результат реверсного пошуку по авто для Telegram (Markdown).
+    Повертає параметри дисків що підходять до авто + підказку для /fitment.
+    """
+    if not found:
+        return (
+            f"🚗 *Авто не знайдено:* `{query}`\n\n"
+            "Спробуй точніше, наприклад:\n"
+            "`BMW 3er E46`, `Golf 7`, `Audi A4 B8`, `Octavia III`\n\n"
+            "_База покриває: VW, Audi, Škoda, SEAT, BMW, Mercedes, Opel, Ford, "
+            "Toyota, Honda, Mazda, Hyundai, Kia, Renault, Volvo, Porsche, Nissan, Subaru_"
+        )
+
+    header = f"🚗 *Результати для:* `{query}`\n\n"
+    lines  = [header]
+
+    for spec in found:
+        zoll_str = ", ".join(f"R{z}" for z in spec.zoll)
+        dia_str  = f" | DIA {spec.dia}" if spec.dia else ""
+        width_str = f" | {spec.width_j[0]}–{spec.width_j[1]}J" if spec.width_j != (6.0, 9.0) else ""
+
+        lines.append(
+            f"🔹 *{spec.model}*\n"
+            f"   PCD: `{spec.pcd}` | ET: `{spec.et_min}–{spec.et_max}`{dia_str}\n"
+            f"   Розміри: `{zoll_str}`{width_str}\n"
+        )
+        if spec.notes:
+            lines.append(f"   _{spec.notes}_\n")
+
+    # Підказка для fitment-перевірки (беремо перший результат)
+    first = found[0]
+    example_et  = (first.et_min + first.et_max) // 2
+    example_z   = first.zoll[len(first.zoll) // 2] if first.zoll else 17
+    lines.append(
+        f"\n💡 *Перевір свій диск:*\n"
+        f"`/fitment {first.pcd} ET{example_et} {example_z}`\n\n"
+        f"_Завжди перевіряй на wheel\\-size\\.com_"
+    )
+
+    return "\n".join(lines)
 
 
 # ══ Парсер рядка ══════════════════════════════════════════════════════════════
