@@ -9,7 +9,11 @@ INCLUDE_APP = [
     "photos_sheet.py",
     "cloudinary_handler.py",
     "post_generator.py",
+    "wheel_database.py",
+    "image_processor.py",
+    "sticker_generator.py",
     "config.py",
+    "voice_handler.py",
 ]
 
 # Файли відносно кореня проєкту (на рівень вище)
@@ -17,7 +21,8 @@ INCLUDE_ROOT = [
     "requirements.txt",
 ]
 
-MAX_LINES = 500
+# Ліміт рядків на файл (0 = без ліміту)
+MAX_LINES = 0
 
 output = ["# PROJECT CONTEXT — carwheel-bot\n"]
 
@@ -27,9 +32,10 @@ for rel_path in INCLUDE_APP:
         print(f"[skip] {rel_path}")
         continue
     lines = path.read_text(encoding="utf-8").splitlines()
-    if len(lines) > MAX_LINES:
+    if MAX_LINES and len(lines) > MAX_LINES:
         lines = lines[:MAX_LINES] + [f"\n... [{len(lines) - MAX_LINES} lines truncated]"]
     output.append(f"\n## app/{rel_path}\n```python\n" + "\n".join(lines) + "\n```\n")
+    print(f"[ok] {rel_path} ({len(lines)} lines)")
 
 for rel_path in INCLUDE_ROOT:
     path = Path("..") / rel_path
@@ -37,10 +43,9 @@ for rel_path in INCLUDE_ROOT:
         print(f"[skip] {rel_path}")
         continue
     lines = path.read_text(encoding="utf-8").splitlines()
-    if len(lines) > MAX_LINES:
-        lines = lines[:MAX_LINES] + [f"\n... [{len(lines) - MAX_LINES} lines truncated]"]
     output.append(f"\n## {rel_path}\n```\n" + "\n".join(lines) + "\n```\n")
+    print(f"[ok] {rel_path} ({len(lines)} lines)")
 
 out_file = Path("context_dump.md")
 out_file.write_text("\n".join(output), encoding="utf-8")
-print(f"Done: {out_file} ({out_file.stat().st_size // 1024}KB)")
+print(f"\nDone: {out_file} ({out_file.stat().st_size // 1024}KB)")

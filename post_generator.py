@@ -5,13 +5,27 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-# ── OEM-марки (додавати "Original" в тайтл) ──────────────────────────────────
+# ── OEM-марки ─────────────────────────────────────────────────────────────────
 
 _OEM_BRANDS = {"toyota", "bmw", "vw"}
 
 
 def _is_oem(marke: str) -> bool:
     return marke.strip().lower() in _OEM_BRANDS
+
+
+# ── Повний рядок розміру ──────────────────────────────────────────────────────
+
+def _full_grosse(item: dict) -> str:
+    """
+    Збирає повний рядок розміру з двох полів: "195/60" + "R15C" → "195/60 R15C".
+    Якщо felgentyp порожній — повертає тільки grosse.
+    """
+    from sheets import join_grosse
+    return join_grosse(
+        str(item.get("grosse")    or ""),
+        str(item.get("felgentyp") or ""),
+    )
 
 
 # ── Визначення типу ───────────────────────────────────────────────────────────
@@ -24,7 +38,6 @@ def _detect_type(item: dict) -> str:
         or item.get("profil_mm")
         or item.get("dot")
     )
-
     if has_felgen and has_reifen:
         return "komplettraeder"
     if has_felgen:
@@ -32,7 +45,7 @@ def _detect_type(item: dict) -> str:
     return "reifen"
 
 
-# ── Нормалізація ET (BMW: IS24 → 24) ─────────────────────────────────────────
+# ── Нормалізація ET ───────────────────────────────────────────────────────────
 
 def _parse_et(et_raw: str):
     if not et_raw:
@@ -47,7 +60,6 @@ def _parse_et(et_raw: str):
 # ── ID без leading zeros ──────────────────────────────────────────────────────
 
 def _fmt_id(tid: str) -> str:
-    """'0021' → '21', '013' → '13', '5' → '5'"""
     cleaned = re.sub(r"[^\d]", "", str(tid))
     if cleaned.isdigit():
         return str(int(cleaned))
@@ -116,12 +128,10 @@ def _build_passend_section(item: dict) -> str:
         return ""
 
     results = check_fitment(pcd=pcd_raw, et=et_int, zoll=zoll_int, dia=dia_float)
-
     logger.info(f"check_fitment повернув {len(results)} результатів")
 
     ok_models   = [r.spec.model for r in results if r.status == "✅"]
     warn_models = [r.spec.model for r in results if r.status == "⚠️"]
-
     logger.info(f"ok={len(ok_models)} warn={len(warn_models)}")
 
     def shorten(name: str) -> str:
@@ -139,15 +149,28 @@ def _build_passend_section(item: dict) -> str:
         logger.warning("_build_passend_section: check_fitment не знайшов відповідних авто")
         return ""
 
-    lines = []
-    for car in cars[:10]:
-        lines.append(f"▪ {car}")
-    return "\n".join(lines)
+    return "\n".join(f"▪ {car}" for car in cars[:10])
 
 
-# ── Zustand варіації ─────────────────────────────────────────────────────────
+def _build_passend_reifen(grosse_full: str) -> str:
+    """Список авто для шини по повному розміру ("195/60 R15C")."""
+    if not grosse_full:
+        return ""
+    try:
+        from wheel_database import check_fitment_by_tyre_size
+    except ImportError:
+        logger.warning("wheel_database не доступна")
+        return ""
+    models = check_fitment_by_tyre_size(grosse_full)
+    if not models:
+        return ""
+    return ", ".join(models) + " u. a."
+
+
+# ── Zustand варіації ──────────────────────────────────────────────────────────
 
 import hashlib
+
 
 def _zustand(item_id: str) -> str:
     variants = [
@@ -166,27 +189,28 @@ def _fmt(val, fallback="") -> str:
 
 
 def _post_reifen(item: dict, index_str: str) -> str:
-    s       = _fmt(item.get("set"), "4")
-    marke   = _fmt(item.get("marke"))
-    modell  = _fmt(item.get("modell"))
-    grosse  = _fmt(item.get("grosse"))
-    saison  = _fmt(item.get("saison"))
-    dot     = _fmt(item.get("dot"))
-    profil  = _fmt(item.get("profil_mm"))
-    tid     = _fmt_id(item.get("id", ""))
-    comment = _fmt(item.get("comment"))
+    s          = _fmt(item.get("set"), "4")
+    marke      = _fmt(item.get("marke"))
+    modell     = _fmt(item.get("modell"))
+    grosse     = _full_grosse(item)          # "195/60 R15C"
+    saison     = _fmt(item.get("saison"))
+    dot        = _fmt(item.get("dot"))
+    profil     = _fmt(item.get("profil_mm"))
+    tid        = _fmt_id(item.get("id", ""))
+    comment    = _fmt(item.get("comment"))
 
     comment_block = f"\n{comment}\n" if comment else ""
 
-    # Список авто для Reifen (inline через кому)
-    passend = _build_passend_section(item)
+    passend = _build_passend_reifen(grosse)
     if passend:
-        cars_inline = ", ".join(
-            line.lstrip("▪ ").strip() for line in passend.splitlines() if line.strip()
-        )
-        passend_block = f"\nPassend fuer viele Modelle, z. B.:\n{cars_inline} u. a.\n"
+        passend_block = f"\nPassend fuer viele Modelle, z. B.:\n{passend}\n"
     else:
-        passend_block = ""
+        passend_block = _build_passend_section(item)
+        if passend_block:
+            cars_inline = ", ".join(
+                line.lstrip("▪ ").strip() for line in passend_block.splitlines() if line.strip()
+            )
+            passend_block = f"\nPassend fuer viele Modelle, z. B.:\n{cars_inline} u. a.\n"
 
     return (
         f"{s}x {marke} {modell} {grosse} {saison}\n\n"
@@ -220,14 +244,12 @@ def _post_felgen(item: dict, passend: str) -> str:
     dia    = _fmt(item.get("dia"))
     loch   = _fmt(item.get("lochzahl"))
     kba    = _fmt(item.get("felgen_modell"))
-    grosse = _fmt(item.get("grosse"))
+    grosse = _full_grosse(item)              # "195/60 R15C" якщо є шина
     tid    = _fmt_id(item.get("id", ""))
 
-    # ── Тайтл ──
     original = "Original " if _is_oem(marke) else ""
     title = f"{marke} Alufelgen {zoll}\" — {s} Stück"
 
-    # ── Felgendaten блок ──
     felg_lines = ["Felgendaten:"]
     if marke:
         felg_lines.append(f"{original}{marke} Alufelgen")
@@ -278,19 +300,17 @@ def _post_komplett(item: dict, index_str: str, passend: str) -> str:
     loch     = _fmt(item.get("lochzahl"))
     rmarke   = _fmt(item.get("marke"))
     rmodell  = _fmt(item.get("modell"))
-    grosse   = _fmt(item.get("grosse"))
+    grosse   = _full_grosse(item)            # "195/60 R15C"
     saison   = _fmt(item.get("saison"))
     dot      = _fmt(item.get("dot"))
     profil   = _fmt(item.get("profil_mm"))
     tid      = _fmt_id(item.get("id", ""))
     comment  = _fmt(item.get("comment"))
 
-    # ── Тайтл ──
-    original = "Original " if _is_oem(fmarke) else ""
+    original    = "Original " if _is_oem(fmarke) else ""
     saison_label = saison + "reifen" if saison else "Reifen"
     title = f"{s}x {original}{fmarke} Alufelgen {zoll} Zoll {saison_label} {grosse}"
 
-    # ── Felgendaten блок ──
     felg_lines = ["Felgendaten:"]
     if fmarke:
         felg_lines.append(f"{original}{fmarke} Alufelgen")
@@ -348,6 +368,7 @@ def generate_kleinanzeigen_post(item: dict) -> str:
 
     logger.info(
         f"generate_kleinanzeigen_post: ID={item.get('id')} type={item_type} "
+        f"grosse={item.get('grosse')!r} felgentyp={item.get('felgentyp')!r} "
         f"pcd={item.get('pcd')!r} et={item.get('et')!r} zoll={item.get('zoll')!r}"
     )
 

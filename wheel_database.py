@@ -1159,10 +1159,40 @@ def format_car_search_report(query: str, found: list[WheelSpec]) -> str:
     example_z   = first.zoll[len(first.zoll) // 2] if first.zoll else 17
     lines.append(
         f"\n💡 *Перевір свій диск:*\n"
-        f"`/fitment {first.pcd} ET{example_et} {example_z}`\n\n"
-        f"_Завжди перевіряй на wheel\\-size\\.com_"
+        f"`/fitment {first.pcd} ET{example_et} {example_z}`"
     )
 
+    # ── Диски зі складу ──────────────────────────────────────────────────────
+    try:
+        from sheets import find_felgen_for_car
+        all_zoll: set[int] = set()
+        et_min_all = min(s.et_min for s in found)
+        et_max_all = max(s.et_max for s in found)
+        for s in found:
+            all_zoll.update(s.zoll)
+        felgen = find_felgen_for_car(first.pcd, et_min_all, et_max_all, sorted(all_zoll))
+        if felgen:
+            lines.append("\n\n🔩 *Диски зі складу що підходять:*")
+            for f in felgen:
+                fid    = f.get("ID", "?")
+                reifen = f.get("Reifen", "")
+                modell = f.get("Modell", "")
+                grosse = f.get("Größe", f.get("Größe", ""))
+                pcd_f  = f.get("PCD", "")
+                et_f   = f.get("ET", "")
+                zoll_f = f.get("Zoll", "")
+                dia_f  = f.get("DIA", "")
+                preis  = f.get("Preis", "")
+                lines.append(
+                    f"🔸 *#{fid}* {reifen} {modell}\n"
+                    f"   {grosse} | {pcd_f} ET{et_f} R{zoll_f}"
+                    + (f" DIA {dia_f}" if dia_f else "")
+                    + (f" | 💶 {preis}" if preis else "")
+                )
+    except Exception as _e:
+        pass
+
+    lines.append("\n_Завжди перевіряй на wheel\\-size\\.com_")
     return "\n".join(lines)
 
 
@@ -1199,3 +1229,28 @@ def parse_wheel_string(s: str) -> dict | None:
         result["dia"] = float(m.group(1))
 
     return result if "pcd" in result and "et" in result else None
+
+
+def check_fitment_by_tyre_size(grosse: str) -> list[str]:
+    """
+    Повертає список моделей авто, для яких підходить розмір шини.
+    grosse: рядок типу '215/55 R17', '205/60R16', '225/45R18' тощо.
+    Логіка: шукає авто де zoll збігається з розміром шини.
+    """
+    import re
+
+    m = re.search(r"R\s*(\d{2})", grosse, re.IGNORECASE)
+    if not m:
+        return []
+    zoll = int(m.group(1))
+
+    seen: set[str] = set()
+    models: list[str] = []
+    for spec in ALL_DB:
+        if zoll in spec.zoll:
+            short = re.sub(r"\s*\([^)]*\)\s*\d{4}.*", "", spec.model).strip()
+            if short not in seen:
+                seen.add(short)
+                models.append(short)
+
+    return models[:10]

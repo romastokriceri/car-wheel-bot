@@ -1,33 +1,51 @@
 from __future__ import annotations
+
 import logging
 import os
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup, ReplyKeyboardRemove
-from telegram.ext import (
-    Application,
-    CommandHandler,
-    CallbackQueryHandler,
-    MessageHandler,
-    ConversationHandler,
-    ContextTypes,
-    filters,
+
+from telegram import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    ReplyKeyboardMarkup,
+    ReplyKeyboardRemove,
+    Update,
 )
 from telegram.error import BadRequest as TgBadRequest, NetworkError, TimedOut
-from config import TELEGRAM_BOT_TOKEN, ALLOWED_USER_ID
-from vision import analyze_tire_photo, format_tire_summary
-from cloudinary_handler import upload_quick_photo, upload_gallery_photo
-from sheets import add_tire, get_tire_by_id, get_recent_tires, search_tires
+from telegram.ext import (
+    Application,
+    CallbackQueryHandler,
+    CommandHandler,
+    ConversationHandler,
+    ContextTypes,
+    MessageHandler,
+    filters,
+)
+
+from cloudinary_handler import upload_gallery_photo, upload_quick_photo
+from config import ALLOWED_USER_IDS, BOT_USERNAME, TELEGRAM_BOT_TOKEN
+from image_processor import process_photo_bytes, process_photo_from_url
 from photos_sheet import (
     add_photo,
-    get_quick_url,
-    get_gallery_urls,
     get_gallery_count as photos_gallery_count,
+    get_gallery_urls,
+    get_quick_url,
     mark_used_in_post,
 )
 from post_generator import generate_kleinanzeigen_post
-from image_processor import process_photo_from_url
-from wheel_database import search_by_car, format_car_search_report, parse_wheel_string, format_fitment_report
+from sheets import add_tire, add_felgen, get_recent_tires, get_tire_by_id, search_tires, join_grosse
+from sheets import _get_sheet, get_next_id
+from sticker_generator import StickerConfig, StickerGenerator
+from sticker_generator import Tire as StickerTire
+from vision import analyze_tire_photo, format_tire_summary, format_disk_summary, format_komplett_summary
+from wheel_database import (
+    format_car_search_report,
+    format_fitment_report,
+    parse_wheel_string,
+    search_by_car,
+)
 
 # ── Logging ───────────────────────────────────────────────────────────────────
+
 os.makedirs("logs", exist_ok=True)
 logging.basicConfig(
     level=logging.INFO,
@@ -39,9 +57,15 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# ── Стани ─────────────────────────────────────────────────────────────────────
+# ── Глобальні об'єкти ────────────────────────────────────────────────────────
+
+_sticker_gen = StickerGenerator(StickerConfig(bot_username=BOT_USERNAME))
+
+# ── Стани розмов ─────────────────────────────────────────────────────────────
+
 (
     ADD_PHOTO,
+    ADD_PHOTO_WAIT,
     ADD_CONFIRM,
     ADD_EDIT_FIELD,
     ADD_EDIT_VALUE,
@@ -49,10 +73,12 @@ logger = logging.getLogger(__name__)
     ADD_SET,
     GALLERY_ID,
     GALLERY_WAIT,
-) = range(8)
+    PROCESS_WAIT,
+) = range(10)
 
-# ── Підказки для полів редагування ───────────────────────────────────────────
-FIELD_HINTS = {
+# ── Константи полів ───────────────────────────────────────────────────────────
+
+FIELD_HINTS: dict[str, list[str]] = {
     "marke":     ["Continental", "Michelin", "Pirelli", "Nokian", "Goodyear", "Bridgestone", "Dunlop"],
     "modell":    [],
     "grosse":    [],
@@ -63,7 +89,7 @@ FIELD_HINTS = {
     "geschw":    ["H", "T", "V", "W", "Y"],
 }
 
-FIELD_LABELS = {
+FIELD_LABELS: dict[str, str] = {
     "marke":     "Марка",
     "modell":    "Модель",
     "grosse":    "Розмір",
@@ -74,40 +100,36 @@ FIELD_LABELS = {
     "geschw":    "Geschw.index",
 }
 
+SAISON_EMOJI = {"Sommer": "☀️", "Winter": "❄️", "Ganzjahres": "🌦"}
 
-# ── Головне меню ──────────────────────────────────────────────────────────────
-def main_menu_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([
-        [InlineKeyboardButton("➕ Додати шину",    callback_data="menu_add")],
-        [InlineKeyboardButton("📸 Додати фото",    callback_data="menu_addphoto")],
-        [InlineKeyboardButton("📋 Список товарів", callback_data="menu_list")],
-        [InlineKeyboardButton("🔍 Пошук шин",      callback_data="menu_find")],
-        [InlineKeyboardButton("🚗 Пошук по авто",  callback_data="menu_car")],
-        [InlineKeyboardButton("🔩 Перевірка диска", callback_data="menu_fitment")],
-    ])
+DISK_FIELD_LABELS: dict[str, str] = {
+    "modell":  "Модель диска",
+    "grosse":  "Ширина (7J)",
+    "pcd":     "PCD",
+    "et":      "ET",
+    "zoll":    "Zoll (дюйми)",
+    "dia":     "DIA",
+    "locher":  "Löcher",
+}
 
+DISK_FIELD_HINTS: dict[str, list[str]] = {
+    "et":     ["30", "35", "38", "40", "42", "45", "48", "50"],
+    "zoll":   ["15", "16", "17", "18", "19", "20"],
+    "locher": ["4", "5"],
+    "pcd":    ["4x100", "5x100", "5x108", "5x112", "5x114.3", "5x120"],
+}
 
-async def _safe_edit(query, text: str, **kw):
-    """edit_message_text що мовчки ігнорує 'Message is not modified'."""
-    try:
-        await query.edit_message_text(text, **kw)
-    except TgBadRequest as e:
-        if "not modified" not in str(e).lower():
-            raise
+# ── Helpers ───────────────────────────────────────────────────────────────────
 
-
-async def show_main_menu(update: Update, text: str = "🚗 *CarWheel Bot*\nОберіть дію:") -> None:
-    if update.callback_query:
-        await _safe_edit(update.callback_query, text, parse_mode="Markdown", reply_markup=main_menu_keyboard())
-    else:
-        await update.message.reply_text(text, parse_mode="Markdown", reply_markup=main_menu_keyboard())
+def _is_allowed(update: Update) -> bool:
+    user = update.effective_user
+    return bool(user and user.id in ALLOWED_USER_IDS)
 
 
-# ── Guard ─────────────────────────────────────────────────────────────────────
 def auth(func):
+    """Декоратор: пропускає тільки дозволених користувачів."""
     async def wrapper(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-        user = update.effective_user
-        if not user or user.id != ALLOWED_USER_ID:
+        if not _is_allowed(update):
             if update.message:
                 await update.message.reply_text("⛔ Немає доступу.")
             return ConversationHandler.END
@@ -116,25 +138,104 @@ def auth(func):
     return wrapper
 
 
+async def _safe_edit(query, text: str, **kw) -> None:
+    """edit_message_text що мовчки ігнорує 'Message is not modified'."""
+    try:
+        await query.edit_message_text(text, **kw)
+    except TgBadRequest as e:
+        if "not modified" not in str(e).lower():
+            raise
+
+
+def md_escape(text: str) -> str:
+    """Escape Markdown v1 special chars in user-supplied strings."""
+    if not text:
+        return text
+    for ch in ("*", "_", "`", "["):
+        text = text.replace(ch, "\\" + ch)
+    return text
+
+
+# ── Клавіатури ────────────────────────────────────────────────────────────────
+
+def main_menu_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("➕ Додати шину",          callback_data="menu_add")],
+        [InlineKeyboardButton("📸 Додати фото",          callback_data="menu_addphoto")],
+        [InlineKeyboardButton("🖼 Обробити фото",         callback_data="menu_process")],
+        [InlineKeyboardButton("📋 Список товарів",       callback_data="menu_list")],
+        [InlineKeyboardButton("🔍 Пошук шин на складі",  callback_data="menu_stock")],
+        [InlineKeyboardButton("📢 Створити оголошення",  callback_data="menu_post")],
+        [InlineKeyboardButton("🏷 Друк наліпки",          callback_data="menu_sticker")],
+        [InlineKeyboardButton("🔍 Пошук шин",            callback_data="menu_find")],
+        [InlineKeyboardButton("🚗 Пошук по авто",        callback_data="menu_car")],
+        [InlineKeyboardButton("🔩 Перевірка диска",      callback_data="menu_fitment")],
+    ])
+
+
+def back_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[InlineKeyboardButton("◀️ Меню", callback_data="menu_back")]])
+
+
+async def show_main_menu(update: Update, text: str = "🚗 *CarWheel Bot*\nОберіть дію:") -> None:
+    if update.callback_query:
+        await _safe_edit(
+            update.callback_query, text,
+            parse_mode="Markdown", reply_markup=main_menu_keyboard(),
+        )
+    else:
+        await update.message.reply_text(
+            text, parse_mode="Markdown", reply_markup=main_menu_keyboard(),
+        )
+
 # ── /start ────────────────────────────────────────────────────────────────────
+
 @auth
-async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    args = ctx.args
+    if args and args[0].startswith("info_"):
+        tire_id = args[0].replace("info_", "").zfill(4)
+        tire = get_tire_by_id(tire_id)
+        if not tire:
+            await update.message.reply_text(
+                f"❌ Шину *#{tire_id}* не знайдено.",
+                parse_mode="Markdown",
+                reply_markup=main_menu_keyboard(),
+            )
+            return
+        emoji = SAISON_EMOJI.get(tire.get("saison", ""), "")
+        await update.message.reply_text(
+            f"🏷 *Шина #{tire_id}*\n\n"
+            f"🏭 {tire.get('marke', '')} {tire.get('modell', '')}\n"
+            f"📐 {tire.get('grosse', '')} {emoji}\n"
+            f"📅 DOT {tire.get('dot', '')}\n"
+            f"🔬 Профіль: {tire.get('profil_mm', '')} мм\n"
+            f"⚖️ {tire.get('belastung', '')} {tire.get('geschw', '')}\n"
+            f"💶 {tire.get('preis', '')}",
+            parse_mode="Markdown",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("🏷 Надрукувати", callback_data=f"print_{tire_id}"),
+                InlineKeyboardButton("◀️ Меню",        callback_data="menu_back"),
+            ]]),
+        )
+        return
     await show_main_menu(update)
 
+# ── Меню callbacks ────────────────────────────────────────────────────────────
 
-# ── Callback: меню (список / back / find) ─────────────────────────────────────
-async def menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+async def menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     await query.answer()
 
-    if update.effective_user.id != ALLOWED_USER_ID:
+    if not _is_allowed(update):
         return
 
-    if query.data == "menu_back":
+    data = query.data
+
+    if data == "menu_back":
         await show_main_menu(update)
-        return
 
-    if query.data == "menu_list":
+    elif data == "menu_list":
         tires = get_recent_tires(10)
         if not tires:
             await _safe_edit(query, "Таблиця порожня.", reply_markup=main_menu_keyboard())
@@ -142,20 +243,19 @@ async def menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         lines = ["*Останні товари:*\n"]
         for t in tires:
             lines.append(
-                f"🔹 *{t.get('ID','?')}* — {t.get('Marke','')} {t.get('Modell','')} "
-                f"{t.get('Größe','')} | {t.get('Preis','')} | {t.get('Status','')}"
+                f"🔹 *{t.get('ID', '?')}* — {t.get('Marke', '')} {t.get('Modell', '')} "
+                f"{t.get('Größe', '')} | {t.get('Preis', '')} | {t.get('Status', '')}"
             )
         await _safe_edit(
-            query,
-            "\n".join(lines),
+            query, "\n".join(lines),
             parse_mode="Markdown",
             reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton("◀️ Меню", callback_data="menu_back")
+                InlineKeyboardButton("◀️ Меню", callback_data="menu_back"),
             ]]),
         )
 
-    elif query.data == "menu_car":
-        ctx.user_data["awaiting_car"] = True
+    elif data == "menu_car":
+        ctx.user_data["awaiting"] = "car"
         await _safe_edit(
             query,
             "🚗 *Пошук по авто*\n\n"
@@ -163,11 +263,11 @@ async def menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             "`Golf 7`, `BMW 3er E46`, `Audi A4 B8`\n"
             "`Octavia III`, `Mercedes C-Klasse W205`",
             parse_mode="Markdown",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("◀️ Меню", callback_data="menu_back")]]),
+            reply_markup=back_keyboard(),
         )
 
-    elif query.data == "menu_fitment":
-        ctx.user_data["awaiting_fitment"] = True
+    elif data == "menu_fitment":
+        ctx.user_data["awaiting"] = "fitment"
         await _safe_edit(
             query,
             "🔩 *Перевірка диска*\n\n"
@@ -176,40 +276,122 @@ async def menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             "`5x112 ET35 R19 57.1`\n\n"
             "_PCD · ET · Zoll · (DIA — необов'язково)_",
             parse_mode="Markdown",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("◀️ Меню", callback_data="menu_back")]]),
+            reply_markup=back_keyboard(),
         )
 
-    elif query.data == "menu_find":
-        ctx.user_data["awaiting_find"] = True
+    elif data == "menu_find":
+        ctx.user_data["awaiting"] = "find"
         await _safe_edit(
             query,
             "🔍 Введи запит:\n`225/45 R17`, `Michelin зима`, `17 літо`",
             parse_mode="Markdown",
+            reply_markup=back_keyboard(),
+        )
+
+    elif data == "menu_post":
+        ctx.user_data["awaiting"] = "post_id"
+        await _safe_edit(
+            query,
+            "📢 *Створити оголошення*\n\nВведи ID товару (наприклад: `0021`):",
+            parse_mode="Markdown",
+            reply_markup=back_keyboard(),
+        )
+
+    elif data == "menu_stock":
+        ctx.user_data["awaiting"] = "stock"
+        await _safe_edit(
+            query,
+            "🔍 *Пошук шин на складі*\n\n"
+            "Введи будь-яку частину розміру або назви:\n"
+            "`225/55`, `R17`, `Michelin`, `зима`, `45 R18`",
+            parse_mode="Markdown",
+            reply_markup=back_keyboard(),
+        )
+
+    elif data == "menu_sticker":
+        ctx.user_data["awaiting"] = "sticker"
+        await _safe_edit(
+            query,
+            "🏷 *Друк наліпки A6*\n\n"
+            "Введи ID товару (наприклад: `0021`):\n\n"
+            "_Буде згенеровано PNG A4 × 4 — відкрий і надрукуй на Kyocera FS-1030D_",
+            parse_mode="Markdown",
+            reply_markup=back_keyboard(),
+        )
+
+    elif data == "menu_process":
+        ctx.user_data["process_count"] = 0
+        await _safe_edit(
+            query,
+            "🖼 *Обробка фото для Kleinanzeigen*\n\n"
+            "Надсилай фото одне за одним — отримаєш назад *1600×1200 JPEG*.\n\n"
+            "⚠️ _Для збереження якості надсилай як_ *файл* _(Document), не як фото_\n\n"
+            "/done — завершити",
+            parse_mode="Markdown",
+            reply_markup=back_keyboard(),
+        )
+
+# ── Текстовий хендлер (диспетчер за ctx.user_data["awaiting"]) ───────────────
+
+async def awaiting_text_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    if not _is_allowed(update):
+        return
+
+    mode = ctx.user_data.pop("awaiting", None)
+    text = update.message.text.strip()
+
+    if mode == "find":
+        await _do_find(update.message, text)
+    elif mode == "car":
+        await _do_car(update.message, text)
+    elif mode == "fitment":
+        await _do_fitment(update.message, text)
+    elif mode == "post_id":
+        await _do_post_by_id(update.message, text)
+    elif mode == "stock":
+        await _do_stock_search(update.message, text)
+    elif mode == "sticker":
+        await _do_sticker(update.message, text)
+    # якщо mode == None — просто ігноруємо
+
+# ── Дії: пошук, авто, диск, пост, склад, наліпка ─────────────────────────────
+
+async def _do_find(msg, query: str) -> None:
+    results = search_tires(query)
+    if not results:
+        await msg.reply_text(
+            f"❌ *Не знайдено:* `{query}`\n\nСпробуй інший запит.",
+            parse_mode="Markdown",
             reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton("◀️ Меню", callback_data="menu_back"),
+                InlineKeyboardButton("🔍 Шукати ще", callback_data="menu_find"),
+                InlineKeyboardButton("◀️ Меню",      callback_data="menu_back"),
             ]]),
         )
-
-
-# ── /car та /fitment ─────────────────────────────────────────────────────────
-
-@auth
-async def cmd_car(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    query = " ".join(ctx.args) if ctx.args else ""
-    if not query:
-        await update.message.reply_text(
-            "🚗 *Пошук по авто*\n\n"
-            "Використання:\n"
-            "`/car Golf 7`\n"
-            "`/car BMW 3er E46`\n"
-            "`/car Audi A4 B8`",
-            parse_mode="Markdown",
-            reply_markup=main_menu_keyboard(),
-        )
         return
+
+    lines = [f"🔍 *Знайдено {len(results)} шт. для* `{query}`:\n"]
+    for t in results:
+        set_info = f" | {t['set']}x" if t.get("set") else ""
+        profil   = f" | {t['profil_mm']}мм" if t.get("profil_mm") else ""
+        emoji    = SAISON_EMOJI.get(t.get("saison", ""), "")
+        lines.append(
+            f"*#{t['id']}* — {t['marke']} {t['modell']}\n"
+            f"  {t['grosse']} {emoji}{profil}{set_info} | 💶 {t['preis']}"
+        )
+    await msg.reply_text(
+        "\n".join(lines),
+        parse_mode="Markdown",
+        reply_markup=InlineKeyboardMarkup([[
+            InlineKeyboardButton("🔍 Шукати ще", callback_data="menu_find"),
+            InlineKeyboardButton("◀️ Меню",      callback_data="menu_back"),
+        ]]),
+    )
+
+
+async def _do_car(msg, query: str) -> None:
     found = search_by_car(query)
     text  = format_car_search_report(query, found)
-    await update.message.reply_text(
+    await msg.reply_text(
         text,
         parse_mode="Markdown",
         disable_web_page_preview=True,
@@ -220,22 +402,7 @@ async def cmd_car(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     )
 
 
-@auth
-async def cmd_fitment(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    raw = " ".join(ctx.args) if ctx.args else ""
-    if not raw:
-        await update.message.reply_text(
-            "🔩 *Перевірка диска*\n\n"
-            "Використання:\n"
-            "`/fitment 5x112 ET40 R18`\n"
-            "`/fitment 5x112 ET35 19 57.1`",
-            parse_mode="Markdown",
-        )
-        return
-    await _do_fitment(update.message, raw)
-
-
-async def _do_fitment(msg, raw: str):
+async def _do_fitment(msg, raw: str) -> None:
     parsed = parse_wheel_string(raw)
     if not parsed:
         await msg.reply_text(
@@ -254,213 +421,132 @@ async def _do_fitment(msg, raw: str):
         text,
         parse_mode="Markdown",
         reply_markup=InlineKeyboardMarkup([[
-            InlineKeyboardButton("🔩 Ще раз",  callback_data="menu_fitment"),
-            InlineKeyboardButton("◀️ Меню",    callback_data="menu_back"),
+            InlineKeyboardButton("🔩 Ще раз", callback_data="menu_fitment"),
+            InlineKeyboardButton("◀️ Меню",   callback_data="menu_back"),
         ]]),
     )
 
 
-# ── /find ─────────────────────────────────────────────────────────────────────
-@auth
-async def cmd_find(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    query = " ".join(ctx.args) if ctx.args else ""
-    if not query:
-        await update.message.reply_text(
-            "🔍 *Пошук шин*\n\n"
-            "Використання:\n"
-            "`/find 225/45 R17`\n"
-            "`/find Michelin зима`\n"
-            "`/find 17 літо`",
-            parse_mode="Markdown",
-            reply_markup=main_menu_keyboard(),
-        )
-        return
-    await _do_find(update.message, query)
-
-
-async def _do_find(msg, query: str):
-    results = search_tires(query)
-    if not results:
+async def _do_post_by_id(msg, raw_id: str) -> None:
+    tire_id = raw_id.strip().zfill(4)
+    tire = get_tire_by_id(tire_id)
+    if not tire:
         await msg.reply_text(
-            f"❌ *Не знайдено:* `{query}`\n\nСпробуй інший запит.",
+            f"❌ Товар *{tire_id}* не знайдено.",
             parse_mode="Markdown",
             reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton("🔍 Шукати ще", callback_data="menu_find"),
-                InlineKeyboardButton("◀️ Меню",      callback_data="menu_back"),
+                InlineKeyboardButton("📢 Ще раз", callback_data="menu_post"),
+                InlineKeyboardButton("◀️ Меню",   callback_data="menu_back"),
             ]]),
         )
         return
 
-    saison_emoji = {"Sommer": "☀️", "Winter": "❄️", "Ganzjahres": "🌦"}
-    lines = [f"🔍 *Знайдено {len(results)} шт. для* `{query}`:\n"]
-    for t in results:
-        set_info = f" | {t['set']}x" if t.get("set") else ""
-        profil   = f" | {t['profil_mm']}мм" if t.get("profil_mm") else ""
-        emoji    = saison_emoji.get(t["saison"], "")
-        lines.append(
-            f"*#{t['id']}* — {t['marke']} {t['modell']}\n"
-            f"  {t['grosse']} {emoji}{profil}{set_info} | 💶 {t['preis']}"
-        )
-
-    await msg.reply_text(
-        "\n".join(lines),
-        parse_mode="Markdown",
-        reply_markup=InlineKeyboardMarkup([[
-            InlineKeyboardButton("🔍 Шукати ще", callback_data="menu_find"),
-            InlineKeyboardButton("◀️ Меню",      callback_data="menu_back"),
-        ]]),
-    )
-
-
-# ── Текстовий хендлер (пошук шин / авто / диска) ────────────────────────────
-async def find_text_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
-    if update.effective_user.id != ALLOWED_USER_ID:
-        return
-
-    text = update.message.text.strip()
-
-    if ctx.user_data.pop("awaiting_find", False):
-        await _do_find(update.message, text)
-        return
-
-    if ctx.user_data.pop("awaiting_car", False):
-        found = search_by_car(text)
-        reply = format_car_search_report(text, found)
-        await update.message.reply_text(
-            reply,
-            parse_mode="Markdown",
-            disable_web_page_preview=True,
-            reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton("🚗 Шукати ще", callback_data="menu_car"),
-                InlineKeyboardButton("◀️ Меню",      callback_data="menu_back"),
-            ]]),
-        )
-        return
-
-    if ctx.user_data.pop("awaiting_fitment", False):
-        await _do_fitment(update.message, text)
-        return
-
-
-# ── /list /info /post ─────────────────────────────────────────────────────────
-@auth
-async def cmd_list(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    tires = get_recent_tires(10)
-    if not tires:
-        await update.message.reply_text("Таблиця порожня.")
-        return
-    lines = ["*Останні товари:*\n"]
-    for t in tires:
-        lines.append(
-            f"🔹 *{t.get('ID','?')}* — {t.get('Marke','')} {t.get('Modell','')} "
-            f"{t.get('Größe','')} | {t.get('Preis','')} | {t.get('Status','')}"
-        )
-    await update.message.reply_text("\n".join(lines), parse_mode="Markdown")
-
-
-@auth
-async def cmd_info(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    args = ctx.args
-    if not args:
-        await update.message.reply_text("Використання: /info 0021")
-        return
-    tire_id     = args[0].strip().zfill(4)
-    tire        = get_tire_by_id(tire_id)
-    if not tire:
-        await update.message.reply_text(f"❌ Товар {tire_id} не знайдено.")
-        return
-    quick_url   = get_quick_url(tire_id)
-    gallery_cnt = photos_gallery_count(tire_id)
-    photo_line  = f"🔗 [Quick photo]({quick_url})" if quick_url else "📷 Фото відсутнє"
-    text = (
-        f"*ID {tire['id']}* — {tire['status']}\n"
-        f"🔹 {tire['marke']} {tire['modell']} {tire['grosse']}\n"
-        f"🔹 DOT: {tire['dot']} | {tire['saison']} | {tire['set']}x\n"
-        f"🔹 Профіль: {tire['profil_mm']} мм | LI: {tire['belastung']} | SI: {tire['geschw']}\n"
-        f"🔹 Стан: {tire['comment']}\n"
-        f"🔹 Ціна: {tire['preis']}\n"
-        f"📸 Галерея: {gallery_cnt} фото\n"
-        f"{photo_line}"
-    )
-    await update.message.reply_text(text, parse_mode="Markdown", disable_web_page_preview=False)
-
-
-@auth
-async def cmd_post(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    args = ctx.args
-    if not args:
-        await update.message.reply_text("Використання: /post 0021")
-        return
-    tire_id      = args[0].strip().zfill(4)
-    tire         = get_tire_by_id(tire_id)
-    if not tire:
-        await update.message.reply_text(f"❌ Товар {tire_id} не знайдено.")
-        return
     gallery_urls = get_gallery_urls(tire_id)
     if not gallery_urls:
-        await update.message.reply_text(
-            f"⚠️ Для посту потрібні гарні фото!\nДодай: /addphoto {tire_id}"
+        await msg.reply_text(
+            f"⚠️ Для товару *{tire_id}* немає фото галереї.\n\nЩо робимо?",
+            parse_mode="Markdown",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("✍️ Пост без фото", callback_data=f"post_nophoto_{tire_id}"),
+                InlineKeyboardButton("📸 Додати фото",   callback_data="menu_addphoto"),
+                InlineKeyboardButton("◀️ Меню",          callback_data="menu_back"),
+            ]]),
         )
         return
-    await update.message.reply_text("✍️ Генерую текст посту...")
+
+    await msg.reply_text("✍️ Генерую текст посту...")
     tire["gallery_urls"] = gallery_urls
     post_text = generate_kleinanzeigen_post(tire)
-    await update.message.reply_text(f"```\n{post_text}\n```", parse_mode="Markdown")
+    await msg.reply_text(f"```\n{post_text}\n```", parse_mode="Markdown")
     mark_used_in_post(tire_id)
-    await update.message.reply_text(
+    await msg.reply_text(
         f"📸 {len(gallery_urls)} фото готові для посту.\nПозначено як Used_In_Post ✅",
         reply_markup=main_menu_keyboard(),
     )
 
 
-# ── /process ─────────────────────────────────────────────────────────────────
-@auth
-async def cmd_process(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    args = ctx.args
-    if not args:
-        await update.message.reply_text("Використання: /process 0021")
-        return
-
-    tire_id = args[0].strip().zfill(4)
-    urls    = get_gallery_urls(tire_id)
-    if not urls:
-        await update.message.reply_text(
-            f"❌ Немає gallery-фото для ID {tire_id}.\n"
-            f"Спочатку додай: /addphoto {tire_id}"
+async def _do_stock_search(msg, query: str) -> None:
+    results = search_tires(query)
+    if not results:
+        await msg.reply_text(
+            f"❌ За запитом *{query}* нічого не знайдено.",
+            parse_mode="Markdown",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("🔍 Шукати ще", callback_data="menu_stock"),
+                InlineKeyboardButton("◀️ Меню",      callback_data="menu_back"),
+            ]]),
         )
         return
 
-    await update.message.reply_text(
-        f"⚙️ Обробляю {len(urls)} фото для ID {tire_id}...\n"
-        f"_(crop 4:3 → 1600×1200)_",
+    lines = [f"🔍 *Результати за «{query}»* — знайдено {len(results)}:\n"]
+    for t in results:
+        tid    = t.get("ID",     t.get("id",     "?"))
+        marke  = t.get("Marke",  t.get("marke",  ""))
+        modell = t.get("Modell", t.get("modell", ""))
+        grosse = t.get("Größe",  t.get("grosse", ""))
+        preis  = t.get("Preis",  t.get("preis",  ""))
+        status = t.get("Status", t.get("status", ""))
+        saison = t.get("Saison", t.get("saison", ""))
+        cnt    = t.get("Anzahl", t.get("set",    ""))
+        lines.append(
+            f"🔹 *{tid}* — {marke} {modell} {grosse}\n"
+            f"    {saison} | {cnt}x | {preis} | _{status}_"
+        )
+    await msg.reply_text(
+        "\n".join(lines),
         parse_mode="Markdown",
+        reply_markup=InlineKeyboardMarkup([[
+            InlineKeyboardButton("🔍 Шукати ще", callback_data="menu_stock"),
+            InlineKeyboardButton("◀️ Меню",      callback_data="menu_back"),
+        ]]),
     )
 
-    ok = 0
-    for i, url in enumerate(urls, start=1):
-        processed = process_photo_from_url(url)
-        if not processed:
-            await update.message.reply_text(f"⚠️ Фото {i} — не вдалось обробити, пропускаю.")
-            continue
 
-        await update.message.reply_document(
-            document=processed,
-            filename=f"{tire_id}_photo_{i}.jpg",
-            caption=f"📸 {tire_id} — фото {i}/{len(urls)} | 1600×1200",
+async def _do_sticker(msg, raw_id: str) -> None:
+    tire_id = raw_id.strip().zfill(4)
+    tire    = get_tire_by_id(tire_id)
+    if not tire:
+        await msg.reply_text(
+            f"❌ Товар *{tire_id}* не знайдено.",
+            parse_mode="Markdown",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("🏷 Ще раз", callback_data="menu_sticker"),
+                InlineKeyboardButton("◀️ Меню",   callback_data="menu_back"),
+            ]]),
         )
-        ok += 1
+        return
 
-    await update.message.reply_text(
-        f"✅ Готово: {ok}/{len(urls)} фото оброблено.\n"
-        f"Збережи і завантажуй на Kleinanzeigen.",
-        reply_markup=main_menu_keyboard(),
-    )
-
+    await msg.reply_text("🖨 Генерую наліпку...")
+    try:
+        png_path = _sticker_gen.generate(StickerTire.from_dict(tire))
+        with open(png_path, "rb") as f:
+            await msg.reply_document(
+                document=f,
+                filename=f"sticker_{tire_id}.png",
+                caption=(
+                    f"🏷 *Наліпка #{tire_id}*\n"
+                    f"{tire.get('marke', '')} {tire.get('modell', '')} "
+                    f"{tire.get('grosse', '')} | DOT {str(tire.get('dot', ''))[-2:]}\n\n"
+                    f"Відкрий PNG і роздрукуй 🖨"
+                ),
+                parse_mode="Markdown",
+            )
+        os.unlink(png_path)
+        await msg.reply_text(
+            "Що далі?",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("🏷 Ще наліпку", callback_data="menu_sticker"),
+                InlineKeyboardButton("◀️ Меню",       callback_data="menu_back"),
+            ]]),
+        )
+    except Exception as e:
+        logger.error(f"Sticker error: {e}", exc_info=True)
+        await msg.reply_text(f"❌ Помилка генерації наліпки: {e}")
 
 # ── /add CONVERSATION ─────────────────────────────────────────────────────────
 
 @auth
-async def add_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+async def add_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     ctx.user_data.clear()
     text = (
         "📸 Надішли фото шини.\n"
@@ -475,30 +561,135 @@ async def add_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     return ADD_PHOTO
 
 
-async def add_got_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    if update.effective_user.id != ALLOWED_USER_ID:
+def analyze_keyboard(n: int) -> InlineKeyboardMarkup:
+    """Клавіатура після отримання першого фото."""
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton(
+            f"🔍 Аналізувати ({n} фото)",
+            callback_data="analyze_now",
+        )],
+        [InlineKeyboardButton(
+            "📸 Додати ще фото (+крупний план маркування)",
+            callback_data="analyze_more",
+        )],
+        [InlineKeyboardButton("◀️ Меню", callback_data="menu_back")],
+    ])
+
+
+async def add_got_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    """Отримуємо перше фото — зберігаємо і питаємо чи є ще."""
+    if not _is_allowed(update):
         return ConversationHandler.END
 
-    await update.message.reply_text("🔍 Аналізую фото...")
     photo_file  = await update.message.photo[-1].get_file()
     photo_bytes = bytes(await photo_file.download_as_bytearray())
-    ctx.user_data["photo_bytes"] = photo_bytes
 
-    data = await analyze_tire_photo(photo_bytes)
-    ctx.user_data["vision"] = data or {}
+    photos: list[bytes] = ctx.user_data.setdefault("photos_bytes", [])
+    photos.append(photo_bytes)
+    if len(photos) == 1:
+        ctx.user_data["photo_bytes"] = photo_bytes
+
+    n = len(photos)
+    await update.message.reply_text(
+        f"📸 *Фото {n} отримано.*\n\n"
+        f"Надішли ще фото _(крупний план маркування — IS/ET, J, KBA)_ "
+        f"або натисни *Аналізувати*:",
+        parse_mode="Markdown",
+        reply_markup=analyze_keyboard(n),
+    )
+    return ADD_PHOTO_WAIT
+
+
+async def add_more_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    """Отримуємо 2-е, 3-є, 4-е фото."""
+    if not _is_allowed(update):
+        return ConversationHandler.END
+
+    photo_file  = await update.message.photo[-1].get_file()
+    photo_bytes = bytes(await photo_file.download_as_bytearray())
+
+    photos: list[bytes] = ctx.user_data.setdefault("photos_bytes", [])
+    if len(photos) < 4:
+        photos.append(photo_bytes)
+
+    n = len(photos)
+    suffix = " _(максимум досягнуто)_" if n >= 4 else ""
+    await update.message.reply_text(
+        f"📸 *Фото {n} отримано.*{suffix}",
+        parse_mode="Markdown",
+        reply_markup=analyze_keyboard(n),
+    )
+    return ADD_PHOTO_WAIT
+
+
+async def analyze_now_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    """Кнопка 'Аналізувати' — запускаємо vision."""
+    query = update.callback_query
+    await query.answer()
+    if not _is_allowed(update):
+        return ConversationHandler.END
+
+    photos: list[bytes] = ctx.user_data.get("photos_bytes", [])
+    if not photos:
+        await query.edit_message_text("📸 Спочатку надішли фото.")
+        return ADD_PHOTO
+
+    n = len(photos)
+    await query.edit_message_text(
+        f"🔍 Аналізую {n} фото через Gemini Vision...",
+        parse_mode="Markdown",
+    )
+
+    data = await analyze_tire_photo(photos)
 
     if not data:
-        await update.message.reply_text(
+        await query.message.reply_text(
             "😕 Не вдалось розпізнати. Надішли інше фото або /cancel"
         )
         return ADD_PHOTO
 
+    _type = data.get("_type", "reifen")
+    ctx.user_data["item_type"] = _type
+
+    if _type == "felge":
+        ctx.user_data["felge"] = data
+        summary  = format_disk_summary(data)
+        keyboard = InlineKeyboardMarkup([
+            [
+                InlineKeyboardButton("✅ Зберегти диск",  callback_data="confirm_ok"),
+                InlineKeyboardButton("✏️ Виправити",     callback_data="confirm_edit"),
+            ],
+            [InlineKeyboardButton("📸 Нове фото",         callback_data="confirm_retry")],
+        ])
+        await query.message.reply_text(
+            f"🔩 *Знайдено диск:*\n\n{summary}\n\n_Що робимо?_",
+            parse_mode="Markdown",
+            reply_markup=keyboard,
+        )
+        return ADD_CONFIRM
+
+    if _type == "komplett":
+        ctx.user_data["vision"] = data.get("reifen") or {}
+        ctx.user_data["felge"]  = data.get("felge")  or {}
+        summary  = format_komplett_summary(data)
+        keyboard = InlineKeyboardMarkup([[
+            InlineKeyboardButton("✅ Вірно",      callback_data="confirm_ok"),
+            InlineKeyboardButton("✏️ Виправити", callback_data="confirm_edit"),
+        ]])
+        await query.message.reply_text(
+            f"🔄 *Знайдено комплект:*\n\n{summary}\n\n_Дані вірні?_",
+            parse_mode="Markdown",
+            reply_markup=keyboard,
+        )
+        return ADD_CONFIRM
+
+    ctx.user_data["vision"] = data
     summary  = format_tire_summary(data)
     keyboard = InlineKeyboardMarkup([[
         InlineKeyboardButton("✅ Вірно",      callback_data="confirm_ok"),
         InlineKeyboardButton("✏️ Виправити", callback_data="confirm_edit"),
     ]])
-    await update.message.reply_text(
+    await query.message.reply_text(
         f"Знайдено:\n\n{summary}\n\n_Дані вірні?_",
         parse_mode="Markdown",
         reply_markup=keyboard,
@@ -506,34 +697,110 @@ async def add_got_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     return ADD_CONFIRM
 
 
-async def add_confirm_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+async def analyze_more_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    """Кнопка 'Додати ще фото' — просто просимо надіслати."""
+    query = update.callback_query
+    await query.answer()
+    n = len(ctx.user_data.get("photos_bytes", []))
+    await query.edit_message_text(
+        f"📸 *Надішли ще фото* _(вже є: {n})_\n\n"
+        f"Найкраще — крупний план спиці зсередини де вибито IS/ET і J-маркування.",
+        parse_mode="Markdown",
+    )
+    return ADD_PHOTO_WAIT
+
+
+async def add_confirm_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     query = update.callback_query
     await query.answer()
 
+    item_type = ctx.user_data.get("item_type", "reifen")
+
+    # ── Retry: надіслати інше фото ─────────────────────────────────────────────
+    if query.data == "confirm_retry":
+        ctx.user_data.pop("item_type",    None)
+        ctx.user_data.pop("felge",        None)
+        ctx.user_data.pop("photos_bytes", None)
+        ctx.user_data.pop("photo_bytes",  None)
+        await query.edit_message_text("📸 Надішли фото або /cancel", parse_mode="Markdown")
+        return ADD_PHOTO
+
+    # ── Підтвердити → до ціни ─────────────────────────────────────────────────
     if query.data == "confirm_ok":
+        label = "диска" if item_type == "felge" else "товару"
         await query.edit_message_text(
-            "💶 Введи ціну (тільки число, наприклад: `140`)",
+            f"💶 Введи ціну {label} (тільки число, наприклад: `140`)",
             parse_mode="Markdown",
         )
         return ADD_PRICE
 
-    labels = list(FIELD_LABELS.values())
-    rows   = [labels[i:i+2] for i in range(0, len(labels), 2)]
-    await query.message.reply_text(
-        "Яке поле виправити?",
-        reply_markup=ReplyKeyboardMarkup(rows, one_time_keyboard=True, resize_keyboard=True),
-    )
-    return ADD_EDIT_FIELD
+    # ── Виправити: для komplett — питаємо шина чи диск ───────────────────────
+    if query.data == "confirm_edit":
+        if item_type == "komplett":
+            await query.message.reply_text(
+                "Що виправити?",
+                reply_markup=InlineKeyboardMarkup([[
+                    InlineKeyboardButton("🏎 Шину", callback_data="confirm_edit_reifen"),
+                    InlineKeyboardButton("🔩 Диск", callback_data="confirm_edit_felge"),
+                ]]),
+            )
+            return ADD_CONFIRM
+
+        # reifen або felge — одразу до вибору поля
+        ctx.user_data["editing_part"] = item_type
+        labels = list(DISK_FIELD_LABELS.values() if item_type == "felge" else FIELD_LABELS.values())
+        rows   = [labels[i:i+2] for i in range(0, len(labels), 2)]
+        await query.message.reply_text(
+            "Яке поле виправити?",
+            reply_markup=ReplyKeyboardMarkup(rows, one_time_keyboard=True, resize_keyboard=True),
+        )
+        return ADD_EDIT_FIELD
+
+    if query.data == "confirm_edit_reifen":
+        ctx.user_data["editing_part"] = "reifen"
+        labels = list(FIELD_LABELS.values())
+        rows   = [labels[i:i+2] for i in range(0, len(labels), 2)]
+        await query.message.reply_text(
+            "Яке поле *шини* виправити?",
+            parse_mode="Markdown",
+            reply_markup=ReplyKeyboardMarkup(rows, one_time_keyboard=True, resize_keyboard=True),
+        )
+        return ADD_EDIT_FIELD
+
+    if query.data == "confirm_edit_felge":
+        ctx.user_data["editing_part"] = "felge"
+        labels = list(DISK_FIELD_LABELS.values())
+        rows   = [labels[i:i+2] for i in range(0, len(labels), 2)]
+        await query.message.reply_text(
+            "Яке поле *диска* виправити?",
+            parse_mode="Markdown",
+            reply_markup=ReplyKeyboardMarkup(rows, one_time_keyboard=True, resize_keyboard=True),
+        )
+        return ADD_EDIT_FIELD
+
+    return ADD_CONFIRM
 
 
-async def add_edit_field_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    if update.effective_user.id != ALLOWED_USER_ID:
+async def add_edit_field(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    if not _is_allowed(update):
         return ConversationHandler.END
 
-    chosen_label = update.message.text.strip()
-    field = next((k for k, v in FIELD_LABELS.items() if v == chosen_label), None)
+    chosen_label  = update.message.text.strip()
+    editing_part  = ctx.user_data.get("editing_part", "reifen")
+
+    # Вибираємо словники залежно від типу (диск чи шина)
+    if editing_part == "felge":
+        field_labels = DISK_FIELD_LABELS
+        field_hints  = DISK_FIELD_HINTS
+        data_key     = "felge"
+    else:
+        field_labels = FIELD_LABELS
+        field_hints  = FIELD_HINTS
+        data_key     = "vision"
+
+    field = next((k for k, v in field_labels.items() if v == chosen_label), None)
     if not field:
-        labels = list(FIELD_LABELS.values())
+        labels = list(field_labels.values())
         rows   = [labels[i:i+2] for i in range(0, len(labels), 2)]
         await update.message.reply_text(
             "Оберіть поле зі списку 👇",
@@ -542,9 +809,10 @@ async def add_edit_field_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return ADD_EDIT_FIELD
 
     ctx.user_data["edit_field"] = field
-    label   = FIELD_LABELS[field]
-    hints   = FIELD_HINTS.get(field, [])
-    current = ctx.user_data.get("vision", {}).get(field) or "—"
+    ctx.user_data["edit_data_key"] = data_key
+    label   = field_labels[field]
+    hints   = field_hints.get(field, [])
+    current = ctx.user_data.get(data_key, {}).get(field) or "—"
 
     if hints:
         rows = [hints[i:i+4] for i in range(0, len(hints), 4)]
@@ -563,14 +831,16 @@ async def add_edit_field_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     return ADD_EDIT_VALUE
 
 
-async def add_edit_value_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    if update.effective_user.id != ALLOWED_USER_ID:
+async def add_edit_value(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    if not _is_allowed(update):
         return ConversationHandler.END
 
     value = update.message.text.strip()
     if value == "✏️ Ввести своє":
-        field = ctx.user_data.get("edit_field", "")
-        label = FIELD_LABELS.get(field, field)
+        field        = ctx.user_data.get("edit_field", "")
+        editing_part = ctx.user_data.get("editing_part", "reifen")
+        field_labels = DISK_FIELD_LABELS if editing_part == "felge" else FIELD_LABELS
+        label = field_labels.get(field, field)
         await update.message.reply_text(
             f"*{label}* — введи значення вручну:",
             parse_mode="Markdown",
@@ -578,21 +848,33 @@ async def add_edit_value_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         )
         return ADD_EDIT_VALUE
 
-    _apply_edit(value, ctx)
-    await _show_updated_summary(update, ctx)
+    field    = ctx.user_data.get("edit_field")
+    data_key = ctx.user_data.get("edit_data_key", "vision")
+    if field:
+        ctx.user_data.setdefault(data_key, {})[field] = md_escape(value)
+        logger.info(f"Edited [{data_key}] '{field}' → '{value}'")
+
+    await _show_summary_with_confirm(update.message, ctx)
     return ADD_CONFIRM
 
 
-def _apply_edit(value: str, ctx: ContextTypes.DEFAULT_TYPE):
-    field = ctx.user_data.get("edit_field")
-    if field:
-        ctx.user_data.setdefault("vision", {})[field] = value
-        logger.info(f"Edited '{field}' → '{value}'")
+async def _show_summary_with_confirm(source, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    item_type = ctx.user_data.get("item_type", "reifen")
 
+    if item_type == "felge":
+        data    = ctx.user_data.get("felge", {})
+        summary = format_disk_summary(data)
+    elif item_type == "komplett":
+        komplett_data = {
+            "description": ctx.user_data.get("felge", {}).get("description"),
+            "felge":  ctx.user_data.get("felge", {}),
+            "reifen": ctx.user_data.get("vision", {}),
+        }
+        summary = format_komplett_summary(komplett_data)
+    else:
+        data    = ctx.user_data.get("vision", {})
+        summary = format_tire_summary(data)
 
-async def _show_updated_summary(source, ctx: ContextTypes.DEFAULT_TYPE):
-    data     = ctx.user_data.get("vision", {})
-    summary  = format_tire_summary(data)
     keyboard = InlineKeyboardMarkup([[
         InlineKeyboardButton("✅ Вірно",         callback_data="confirm_ok"),
         InlineKeyboardButton("✏️ Виправити ще", callback_data="confirm_edit"),
@@ -601,32 +883,34 @@ async def _show_updated_summary(source, ctx: ContextTypes.DEFAULT_TYPE):
     if hasattr(source, "edit_message_text"):
         await source.edit_message_text(text, parse_mode="Markdown", reply_markup=keyboard)
     else:
-        await source.message.reply_text(text, parse_mode="Markdown", reply_markup=keyboard)
+        await source.reply_text(text, parse_mode="Markdown", reply_markup=keyboard)
 
 
-async def add_price(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    if update.effective_user.id != ALLOWED_USER_ID:
+async def add_price(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    if not _is_allowed(update):
         return ConversationHandler.END
 
     price = update.message.text.strip().replace("€", "").replace(",", ".").strip()
     if not price.replace(".", "").isdigit():
-        await update.message.reply_text("Введи тільки число, наприклад: 140")
+        await update.message.reply_text("Введи тільки число, наприклад: `140`", parse_mode="Markdown")
         return ADD_PRICE
 
     ctx.user_data["price"] = price
-    keyboard = InlineKeyboardMarkup([
-        [
-            InlineKeyboardButton("1", callback_data="set_1"),
-            InlineKeyboardButton("2", callback_data="set_2"),
-            InlineKeyboardButton("4", callback_data="set_4"),
-        ],
-        [InlineKeyboardButton("✏️ Інше", callback_data="set_CUSTOM")],
-    ])
-    await update.message.reply_text("Кількість шин у сеті?", reply_markup=keyboard)
+    await update.message.reply_text(
+        "Кількість шин у сеті?",
+        reply_markup=InlineKeyboardMarkup([
+            [
+                InlineKeyboardButton("1", callback_data="set_1"),
+                InlineKeyboardButton("2", callback_data="set_2"),
+                InlineKeyboardButton("4", callback_data="set_4"),
+            ],
+            [InlineKeyboardButton("✏️ Інше", callback_data="set_CUSTOM")],
+        ]),
+    )
     return ADD_SET
 
 
-async def add_set_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+async def add_set_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     query = update.callback_query
     await query.answer()
 
@@ -639,17 +923,23 @@ async def add_set_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     return ConversationHandler.END
 
 
-async def add_set_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    if update.effective_user.id != ALLOWED_USER_ID:
+async def add_set_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    if not _is_allowed(update):
         return ConversationHandler.END
     await _save_tire(update, ctx, update.message.text.strip())
     return ConversationHandler.END
 
 
-async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str):
-    vision  = ctx.user_data["vision"]
-    price   = ctx.user_data["price"]
-    photo_b = ctx.user_data["photo_bytes"]
+# ── _save_tire ────────────────────────────────────────────────────────────────
+# Логіка збереження:
+#   felge    → тільки в «Диски» (add_felgen), Tires НЕ чіпаємо
+#   komplett → шина в Tires (add_tire), диск в «Диски» (add_felgen), той самий ID
+#   reifen   → тільки в Tires (add_tire)
+
+async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str) -> None:
+    item_type = ctx.user_data.get("item_type", "reifen")
+    price     = ctx.user_data["price"]
+    photo_b   = ctx.user_data["photo_bytes"]
 
     if hasattr(source, "edit_message_text"):
         await source.edit_message_text("⏳ Зберігаю...")
@@ -660,18 +950,116 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str):
         chat_id = source.message.chat_id
         bot     = source.message.get_bot()
 
-    from sheets import _get_sheet, get_next_id
-    sheet     = _get_sheet()
-    tire_id   = get_next_id(sheet)
-    photo_url = upload_quick_photo(photo_b, tire_id)
-    saved_id  = add_tire(vision, price, set_count, tire_id=tire_id)
-    add_photo(saved_id, "quick", photo_url, index=0)
+    sheet   = _get_sheet()
+    tire_id = get_next_id(sheet)
+
+    # ── Тільки диск → зберігаємо виключно в «Диски» ──────────────────────────
+    if item_type == "felge":
+        felge = ctx.user_data.get("felge", {})
+
+        felgen_data = {
+            "felgen_marke":  felge.get("modell")  or "Felge",
+            "felgen_modell": felge.get("pcd")     or "",
+            "felgen_grosse": join_grosse(felge.get("grosse") or "", felge.get("zoll") or ""),
+            "pcd":           felge.get("pcd")     or "",
+            "et":            felge.get("et")      or "",
+            "zoll":          felge.get("zoll")    or "",
+            "dia":           felge.get("dia")     or "",
+            "loecher":       felge.get("locher")  or "",
+        }
+        add_felgen(
+            felgen_data=felgen_data,
+            price=price,
+            set_count=set_count,
+            felgen_id=tire_id,
+            comment=felge.get("description") or "",
+        )
+        photo_url, _cid = upload_quick_photo(photo_b, tire_id)
+        add_photo(tire_id, "quick", photo_url, index=0)
+
+        saved_id    = tire_id
+        description = md_escape(
+            f"Диск {felge.get('modell') or ''} | "
+            f"PCD {felge.get('pcd') or '?'} | "
+            f"ET{felge.get('et') or '?'} | "
+            f"R{felge.get('zoll') or '?'} | "
+            f"Ширина {felge.get('grosse') or '?'}"
+        ).strip(" |")
+        type_emoji = "🔩"
+
+    # ── Комплект: шина в Tires + диск в «Диски», обидва з одним ID ───────────
+    elif item_type == "komplett":
+        vision = ctx.user_data.get("vision", {})
+        felge  = ctx.user_data.get("felge",  {})
+
+        # 1) Шина → Tires (передаємо тільки дані шини, без pcd/et/zoll)
+        saved_id = add_tire(vision, price, set_count, tire_id=tire_id)
+
+        # 2) Диск → «Диски» з тим самим ID
+        felgen_data = {
+            "felgen_marke":  felge.get("modell")  or "",
+            "felgen_modell": felge.get("pcd")     or "",
+            "felgen_grosse": join_grosse(felge.get("grosse") or "", felge.get("zoll") or ""),
+            "pcd":           felge.get("pcd")     or "",
+            "et":            felge.get("et")      or "",
+            "zoll":          felge.get("zoll")    or "",
+            "dia":           felge.get("dia")     or "",
+            "loecher":       felge.get("locher")  or "",
+        }
+        add_felgen(
+            felgen_data=felgen_data,
+            price=price,
+            set_count=set_count,
+            felgen_id=saved_id,
+            comment=f"Комплект з шиною #{saved_id}",
+        )
+
+        # 3) Підпис диска в колонку N (Felgen) таблиці Tires
+
+        _disk_name = felge.get("modell") or "Диск"
+        felgen_label = (
+            f"{_disk_name} "
+            f"PCD {felge.get('pcd') or '?'} "
+            f"ET{felge.get('et') or '?'} "
+            f"R{felge.get('zoll') or '?'}"
+        )
+        try:
+            from config import COL_FELGEN
+            cell = sheet.find(saved_id, in_column=3)  # колонка C = ID
+            if cell:
+                sheet.update_cell(cell.row, COL_FELGEN, felgen_label)
+        except Exception as e:
+            logger.warning(f"Не вдалось записати Felgen-підпис для {saved_id}: {e}")
+
+        photo_url, _cid = upload_quick_photo(photo_b, saved_id)
+        add_photo(saved_id, "quick", photo_url, index=0)
+
+        description = md_escape(
+            f"{vision.get('marke', '')} {vision.get('modell', '')} "
+            f"{vision.get('grosse', '')} + "
+            f"Диск PCD {felge.get('pcd') or '?'} "
+            f"ET{felge.get('et') or '?'} R{felge.get('zoll') or '?'}"
+        ).strip()
+        type_emoji = "🔄"
+
+    # ── Тільки шина → Tires ───────────────────────────────────────────────────
+    else:
+        vision = ctx.user_data.get("vision", {})
+
+        saved_id        = add_tire(vision, price, set_count, tire_id=tire_id)
+        photo_url, _cid = upload_quick_photo(photo_b, saved_id)
+        add_photo(saved_id, "quick", photo_url, index=0)
+
+        description = md_escape(
+            f"{vision.get('marke', '')} {vision.get('modell', '')} {vision.get('grosse', '')}"
+        ).strip()
+        type_emoji = "🏎"
 
     await bot.send_message(
         chat_id=chat_id,
         text=(
             f"✅ *Товар #{saved_id} додано!*\n\n"
-            f"🔹 {vision.get('marke','')} {vision.get('modell','')} {vision.get('grosse','')}\n"
+            f"{type_emoji} {description}\n"
             f"🔹 Ціна: {price}€ | {set_count}x\n"
             f"📸 Швидке фото збережено\n\n"
             f"Додати гарні фото: /addphoto {saved_id}"
@@ -681,18 +1069,10 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str):
     )
     ctx.user_data.clear()
 
-
-# ── /cancel → меню ────────────────────────────────────────────────────────────
-async def cancel(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    ctx.user_data.clear()
-    await show_main_menu(update, "Скасовано. Оберіть дію:")
-    return ConversationHandler.END
-
-
 # ── /addphoto CONVERSATION ────────────────────────────────────────────────────
 
 @auth
-async def addphoto_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+async def addphoto_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     text = "Введи ID товару (наприклад: `0021`)\n\n_/cancel — повернутись у меню_"
     args = ctx.args
 
@@ -702,21 +1082,21 @@ async def addphoto_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return GALLERY_ID
 
     if args:
-        return await _start_gallery(update, ctx, args[0])
+        return await _gallery_start(update, ctx, args[0])
 
     await update.message.reply_text(text, parse_mode="Markdown")
     return GALLERY_ID
 
 
-async def gallery_got_id(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    if update.effective_user.id != ALLOWED_USER_ID:
+async def gallery_got_id(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    if not _is_allowed(update):
         return ConversationHandler.END
-    return await _start_gallery(update, ctx, update.message.text.strip())
+    return await _gallery_start(update, ctx, update.message.text.strip())
 
 
-async def _start_gallery(update: Update, ctx: ContextTypes.DEFAULT_TYPE, raw_id: str):
-    tire_id = raw_id.strip().zfill(4)
-    tire    = get_tire_by_id(tire_id)
+async def _gallery_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE, raw_id: str) -> int:
+    tire_id  = raw_id.strip().zfill(4)
+    tire     = get_tire_by_id(tire_id)
     if not tire:
         await update.message.reply_text(f"❌ Товар {tire_id} не знайдено. Спробуй ще або /cancel")
         return GALLERY_ID
@@ -735,8 +1115,8 @@ async def _start_gallery(update: Update, ctx: ContextTypes.DEFAULT_TYPE, raw_id:
     return GALLERY_WAIT
 
 
-async def gallery_got_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    if update.effective_user.id != ALLOWED_USER_ID:
+async def gallery_got_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    if not _is_allowed(update):
         return ConversationHandler.END
 
     tire_id = ctx.user_data.get("gallery_id")
@@ -745,8 +1125,8 @@ async def gallery_got_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
     photo_file  = await update.message.photo[-1].get_file()
     photo_bytes = bytes(await photo_file.download_as_bytearray())
-    idx = ctx.user_data["gallery_start_index"] + len(ctx.user_data["gallery_new_urls"])
-    url = upload_gallery_photo(photo_bytes, tire_id, idx)
+    idx          = ctx.user_data["gallery_start_index"] + len(ctx.user_data["gallery_new_urls"])
+    url, _cid    = upload_gallery_photo(photo_bytes, tire_id, idx)
     add_photo(tire_id, "gallery", url, index=idx)
     ctx.user_data["gallery_new_urls"].append(url)
 
@@ -754,8 +1134,8 @@ async def gallery_got_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     return GALLERY_WAIT
 
 
-async def gallery_done(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    if update.effective_user.id != ALLOWED_USER_ID:
+async def gallery_done(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    if not _is_allowed(update):
         return ConversationHandler.END
 
     tire_id  = ctx.user_data.get("gallery_id")
@@ -776,78 +1156,339 @@ async def gallery_done(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     ctx.user_data.clear()
     return ConversationHandler.END
 
+# ── /process CONVERSATION ─────────────────────────────────────────────────────
 
-# ── Main ──────────────────────────────────────────────────────────────────────
-def main():
-    app = Application.builder().token(TELEGRAM_BOT_TOKEN).build()
+@auth
+async def process_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    ctx.user_data["process_count"] = 0
+    text = (
+        "🖼 *Обробка фото для Kleinanzeigen*\n\n"
+        "Надсилай фото одне за одним — отримаєш назад *1600×1200 JPEG*.\n\n"
+        "⚠️ _Для збереження якості надсилай як_ *файл* _(Document), не як звичайне фото_\n\n"
+        "/done — завершити"
+    )
+    if update.callback_query:
+        await update.callback_query.answer()
+        await update.callback_query.edit_message_text(text, parse_mode="Markdown")
+    else:
+        await update.message.reply_text(text, parse_mode="Markdown")
+    return PROCESS_WAIT
 
-    add_conv = ConversationHandler(
-        entry_points=[
-            CommandHandler("add", add_start),
-            CallbackQueryHandler(add_start, pattern="^menu_add$"),
-        ],
-        states={
-            ADD_PHOTO:      [MessageHandler(filters.PHOTO, add_got_photo)],
-            ADD_CONFIRM:    [CallbackQueryHandler(add_confirm_callback, pattern="^confirm_")],
-            ADD_EDIT_FIELD: [MessageHandler(filters.TEXT & ~filters.COMMAND, add_edit_field_text)],
-            ADD_EDIT_VALUE: [MessageHandler(filters.TEXT & ~filters.COMMAND, add_edit_value_text)],
-            ADD_PRICE:      [MessageHandler(filters.TEXT & ~filters.COMMAND, add_price)],
-            ADD_SET: [
-                CallbackQueryHandler(add_set_callback, pattern="^set_"),
-                MessageHandler(filters.TEXT & ~filters.COMMAND, add_set_text),
-            ],
-        },
-        fallbacks=[CommandHandler("cancel", cancel)],
-        name="add_tire",
-        per_message=False,
+
+async def process_got_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    if not _is_allowed(update):
+        return ConversationHandler.END
+
+    await update.message.reply_text("⚙️ Обробляю...")
+    photo_file  = await update.message.photo[-1].get_file()
+    photo_bytes = bytes(await photo_file.download_as_bytearray())
+    return await _send_processed(update.message, ctx, photo_bytes)
+
+
+async def process_got_document(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    if not _is_allowed(update):
+        return ConversationHandler.END
+
+    doc = update.message.document
+    if not doc or not doc.mime_type or not doc.mime_type.startswith("image/"):
+        await update.message.reply_text("❌ Це не зображення. Надішли фото як файл (Document).")
+        return PROCESS_WAIT
+
+    await update.message.reply_text("⚙️ Обробляю...")
+    doc_file    = await doc.get_file()
+    photo_bytes = bytes(await doc_file.download_as_bytearray())
+    return await _send_processed(update.message, ctx, photo_bytes)
+
+
+async def _send_processed(msg, ctx: ContextTypes.DEFAULT_TYPE, photo_bytes: bytes) -> int:
+    result = process_photo_bytes(photo_bytes)
+    if not result:
+        await msg.reply_text("❌ Не вдалось обробити фото. Спробуй ще.")
+        return PROCESS_WAIT
+
+    n = ctx.user_data.get("process_count", 0) + 1
+    ctx.user_data["process_count"] = n
+    await msg.reply_document(
+        document=result,
+        filename=f"photo_{n}_1600x1200.jpg",
+        caption=f"✅ Фото {n} · 1600×1200 · JPEG\n_/done — завершити_",
+        parse_mode="Markdown",
+    )
+    return PROCESS_WAIT
+
+
+async def process_done(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    n = ctx.user_data.get("process_count", 0)
+    ctx.user_data.clear()
+    await update.message.reply_text(
+        f"✅ *Готово!* Оброблено фото: {n}\n"
+        f"Тепер завантажуй на Kleinanzeigen 🚀",
+        parse_mode="Markdown",
+        reply_markup=main_menu_keyboard(),
+    )
+    return ConversationHandler.END
+
+# ── Прямі команди ─────────────────────────────────────────────────────────────
+
+@auth
+async def cmd_list(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    tires = get_recent_tires(10)
+    if not tires:
+        await update.message.reply_text("Таблиця порожня.")
+        return
+    lines = ["*Останні товари:*\n"]
+    for t in tires:
+        lines.append(
+            f"🔹 *{t.get('ID', '?')}* — {t.get('Marke', '')} {t.get('Modell', '')} "
+            f"{t.get('Größe', '')} | {t.get('Preis', '')} | {t.get('Status', '')}"
+        )
+    await update.message.reply_text("\n".join(lines), parse_mode="Markdown")
+
+
+@auth
+async def cmd_info(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    if not ctx.args:
+        await update.message.reply_text("Використання: /info 0021")
+        return
+    tire_id     = ctx.args[0].strip().zfill(4)
+    tire        = get_tire_by_id(tire_id)
+    if not tire:
+        await update.message.reply_text(f"❌ Товар {tire_id} не знайдено.")
+        return
+    quick_url   = get_quick_url(tire_id)
+    gallery_cnt = photos_gallery_count(tire_id)
+    photo_line  = f"🔗 [Quick photo]({quick_url})" if quick_url else "📷 Фото відсутнє"
+    await update.message.reply_text(
+        f"*ID {tire['id']}* — {tire['status']}\n"
+        f"🔹 {tire['marke']} {tire['modell']} {tire['grosse']}\n"
+        f"🔹 DOT: {tire['dot']} | {tire['saison']} | {tire['set']}x\n"
+        f"🔹 Профіль: {tire['profil_mm']} мм | LI: {tire['belastung']} | SI: {tire['geschw']}\n"
+        f"🔹 Стан: {tire['comment']}\n"
+        f"🔹 Ціна: {tire['preis']}\n"
+        f"📸 Галерея: {gallery_cnt} фото\n"
+        f"{photo_line}",
+        parse_mode="Markdown",
+        disable_web_page_preview=False,
     )
 
-    gallery_conv = ConversationHandler(
-        entry_points=[
-            CommandHandler("addphoto", addphoto_start),
-            CallbackQueryHandler(addphoto_start, pattern="^menu_addphoto$"),
-        ],
-        states={
-            GALLERY_ID:   [MessageHandler(filters.TEXT & ~filters.COMMAND, gallery_got_id)],
-            GALLERY_WAIT: [
-                MessageHandler(filters.PHOTO, gallery_got_photo),
-                CommandHandler("done", gallery_done),
-            ],
-        },
-        fallbacks=[CommandHandler("cancel", cancel)],
-        name="add_gallery",
-        per_message=False,
+
+@auth
+async def cmd_post(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    if not ctx.args:
+        await update.message.reply_text("Використання: /post 0021")
+        return
+    await _do_post_by_id(update.message, ctx.args[0])
+
+
+@auth
+async def cmd_find(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    query = " ".join(ctx.args) if ctx.args else ""
+    if not query:
+        await update.message.reply_text(
+            "🔍 *Пошук шин*\n\nВикористання:\n`/find 225/45 R17`\n`/find Michelin зима`",
+            parse_mode="Markdown",
+            reply_markup=main_menu_keyboard(),
+        )
+        return
+    await _do_find(update.message, query)
+
+
+@auth
+async def cmd_car(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    query = " ".join(ctx.args) if ctx.args else ""
+    if not query:
+        await update.message.reply_text(
+            "🚗 *Пошук по авто*\n\nВикористання:\n`/car Golf 7`\n`/car BMW 3er E46`",
+            parse_mode="Markdown",
+            reply_markup=main_menu_keyboard(),
+        )
+        return
+    await _do_car(update.message, query)
+
+
+@auth
+async def cmd_fitment(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    raw = " ".join(ctx.args) if ctx.args else ""
+    if not raw:
+        await update.message.reply_text(
+            "🔩 *Перевірка диска*\n\nВикористання:\n`/fitment 5x112 ET40 R18`",
+            parse_mode="Markdown",
+        )
+        return
+    await _do_fitment(update.message, raw)
+
+
+@auth
+async def cmd_process(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    if not ctx.args:
+        await update.message.reply_text("Використання: /process 0021")
+        return
+    tire_id = ctx.args[0].strip().zfill(4)
+    urls    = get_gallery_urls(tire_id)
+    if not urls:
+        await update.message.reply_text(
+            f"❌ Немає gallery-фото для ID {tire_id}.\n"
+            f"Спочатку додай: /addphoto {tire_id}"
+        )
+        return
+
+    await update.message.reply_text(
+        f"⚙️ Обробляю {len(urls)} фото для ID {tire_id}...\n_(crop 4:3 → 1600×1200)_",
+        parse_mode="Markdown",
+    )
+    ok = 0
+    for i, url in enumerate(urls, start=1):
+        processed = process_photo_from_url(url)
+        if not processed:
+            await update.message.reply_text(f"⚠️ Фото {i} — не вдалось обробити, пропускаю.")
+            continue
+        await update.message.reply_document(
+            document=processed,
+            filename=f"{tire_id}_photo_{i}.jpg",
+            caption=f"📸 {tire_id} — фото {i}/{len(urls)} | 1600×1200",
+        )
+        ok += 1
+
+    await update.message.reply_text(
+        f"✅ Готово: {ok}/{len(urls)} фото оброблено.\nЗбережи і завантажуй на Kleinanzeigen.",
+        reply_markup=main_menu_keyboard(),
     )
 
-    # Загальні callback меню
-    app.add_handler(CallbackQueryHandler(
-        menu_callback, pattern="^menu_(list|back|find|car|fitment)$"
-    ))
+# ── Наліпки: принтер ─────────────────────────────────────────────────────────
 
-    app.add_handler(CommandHandler("start",  cmd_start))
-    app.add_handler(CommandHandler("list",   cmd_list))
-    app.add_handler(CommandHandler("info",   cmd_info))
-    app.add_handler(CommandHandler("post",   cmd_post))
-    app.add_handler(CommandHandler("find",    cmd_find))
-    app.add_handler(CommandHandler("car",     cmd_car))
-    app.add_handler(CommandHandler("fitment", cmd_fitment))
-    app.add_error_handler(error_handler)
-    app.add_handler(add_conv)
-    app.add_handler(gallery_conv)
-    app.add_handler(
-        MessageHandler(
-            filters.TEXT & ~filters.COMMAND & filters.User(ALLOWED_USER_ID),
-            find_text_handler,
-        ),
-        group=2,
+def _print_png(png_path: str, printer_name: str | None = None) -> None:
+    import platform
+    import subprocess
+    system = platform.system()
+    if system in ("Darwin", "Linux"):
+        cmd = ["lp", png_path]
+        if printer_name:
+            cmd += ["-d", printer_name]
+        subprocess.run(cmd, check=True)
+    elif system == "Windows":
+        import win32api
+        import win32print
+        printer = printer_name or win32print.GetDefaultPrinter()
+        win32api.ShellExecute(0, "printto", png_path, f'"{printer}"', ".", 0)
+    else:
+        raise OSError(f"Непідтримувана ОС: {system}")
+
+
+@auth
+async def cmd_print(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    if not ctx.args:
+        await update.message.reply_text(
+            "🖨 *Друк наліпки*\n\nВикористання:\n`/print 0054`",
+            parse_mode="Markdown",
+        )
+        return
+    tire_id = ctx.args[0].strip().zfill(4)
+    tire    = get_tire_by_id(tire_id)
+    if not tire:
+        await update.message.reply_text(f"❌ Шину *#{tire_id}* не знайдено.", parse_mode="Markdown")
+        return
+
+    await update.message.reply_text("🖨 Генерую та відправляю на принтер...")
+    try:
+        png_path = _sticker_gen.generate(StickerTire.from_dict(tire))
+        _print_png(png_path)
+        os.unlink(png_path)
+        await update.message.reply_text(
+            f"✅ *#{tire_id} надіслано на принтер!*",
+            parse_mode="Markdown",
+            reply_markup=main_menu_keyboard(),
+        )
+    except Exception as e:
+        logger.error(f"Print error: {e}", exc_info=True)
+        await update.message.reply_text(f"❌ Помилка друку: {e}")
+
+# ── Спеціальні callbacks ──────────────────────────────────────────────────────
+
+async def post_nophoto_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    await query.answer()
+    if not _is_allowed(update):
+        return
+    tire_id = query.data.replace("post_nophoto_", "").zfill(4)
+    tire    = get_tire_by_id(tire_id)
+    if not tire:
+        await query.message.reply_text(f"❌ Товар #{tire_id} не знайдено.")
+        return
+    await query.message.reply_text("✍️ Генерую текст посту...")
+    post_text = generate_kleinanzeigen_post(tire)
+    await query.message.reply_text(f"```\n{post_text}\n```", parse_mode="Markdown")
+    await query.message.reply_text(
+        f"✅ Пост для *#{tire_id}* готовий _(без фото)_",
+        parse_mode="Markdown",
+        reply_markup=main_menu_keyboard(),
     )
 
-    logger.info("✅ CarWheel Bot started")
-    app.run_polling(
-        drop_pending_updates=True,
-        allowed_updates=Update.ALL_TYPES,
+
+async def print_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    await query.answer()
+    if not _is_allowed(update):
+        return
+    tire_id = query.data.replace("print_", "").zfill(4)
+    tire    = get_tire_by_id(tire_id)
+    if not tire:
+        await query.message.reply_text(f"❌ Шину #{tire_id} не знайдено.")
+        return
+
+    await query.message.reply_text("🖨 Відправляю на принтер...")
+    try:
+        png_path = _sticker_gen.generate(StickerTire.from_dict(tire))
+        _print_png(png_path)
+        os.unlink(png_path)
+        await query.message.reply_text(
+            f"✅ *Наліпка #{tire_id} надіслана на принтер!*\n"
+            f"Kyocera FS-1030D · A4 · 4×A6",
+            parse_mode="Markdown",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("🏷 Ще наліпку", callback_data="menu_sticker"),
+                InlineKeyboardButton("◀️ Меню",        callback_data="menu_back"),
+            ]]),
+        )
+    except Exception as e:
+        logger.error(f"Print error: {e}", exc_info=True)
+        await query.message.reply_text(f"❌ Помилка друку: {e}")
+
+async def cancel_via_menu(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    """Вихід з будь-якого стану через кнопку ◀️ Меню."""
+    query = update.callback_query
+    await query.answer()
+    ctx.user_data.clear()
+    await show_main_menu(update, "🚗 *CarWheel Bot*\nОберіть дію:")
+    return ConversationHandler.END
+
+
+async def cancel(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    """Вихід з будь-якого стану через /cancel або /menu."""
+    ctx.user_data.clear()
+    await update.message.reply_text(
+        "↩️ Скасовано.",
+        reply_markup=ReplyKeyboardRemove(),
+    )
+    await update.message.reply_text(
+        "🚗 *CarWheel Bot*\nОберіть дію:",
+        parse_mode="Markdown",
+        reply_markup=main_menu_keyboard(),
+    )
+    return ConversationHandler.END
+
+
+async def cmd_menu(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    """Команда /menu — скинути стан і показати головне меню (поза розмовами)."""
+    if not _is_allowed(update):
+        return
+    ctx.user_data.clear()
+    await update.message.reply_text(
+        "🚗 *CarWheel Bot*\nОберіть дію:",
+        parse_mode="Markdown",
+        reply_markup=main_menu_keyboard(),
     )
 
+# ── Error handler ─────────────────────────────────────────────────────────────
 
 async def error_handler(update: object, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     err = ctx.error
@@ -855,6 +1496,130 @@ async def error_handler(update: object, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         logger.warning(f"Мережева помилка (ігнорується): {err}")
         return
     logger.error("Необроблена помилка:", exc_info=err)
+
+# ── main ──────────────────────────────────────────────────────────────────────
+
+def main() -> None:
+    app = Application.builder().token(TELEGRAM_BOT_TOKEN).build()
+
+    # ── Conversation: /add ────────────────────────────────────────────────────
+    add_conv = ConversationHandler(
+        entry_points=[
+            CommandHandler("add",       add_start),
+            CallbackQueryHandler(add_start, pattern="^menu_add$"),
+        ],
+        states={
+            ADD_PHOTO: [
+                MessageHandler(filters.PHOTO, add_got_photo),
+            ],
+            ADD_PHOTO_WAIT: [
+                MessageHandler(filters.PHOTO, add_more_photo),
+                CallbackQueryHandler(analyze_now_callback,  pattern="^analyze_now$"),
+                CallbackQueryHandler(analyze_more_callback, pattern="^analyze_more$"),
+            ],
+            ADD_CONFIRM:    [CallbackQueryHandler(add_confirm_callback, pattern="^confirm_")],
+            ADD_EDIT_FIELD: [MessageHandler(filters.TEXT & ~filters.COMMAND, add_edit_field)],
+            ADD_EDIT_VALUE: [MessageHandler(filters.TEXT & ~filters.COMMAND, add_edit_value)],
+            ADD_PRICE:      [MessageHandler(filters.TEXT & ~filters.COMMAND, add_price)],
+            ADD_SET: [
+                CallbackQueryHandler(add_set_callback, pattern="^set_"),
+                MessageHandler(filters.TEXT & ~filters.COMMAND, add_set_text),
+            ],
+        },
+        fallbacks=[
+            CommandHandler("cancel", cancel),
+            CommandHandler("menu",   cancel),
+            CallbackQueryHandler(cancel_via_menu, pattern="^menu_back$"),
+        ],
+        name="add_tire",
+        per_message=False,
+    )
+
+    # ── Conversation: /addphoto ───────────────────────────────────────────────
+    gallery_conv = ConversationHandler(
+        entry_points=[
+            CommandHandler("addphoto",  addphoto_start),
+            CallbackQueryHandler(addphoto_start, pattern="^menu_addphoto$"),
+        ],
+        states={
+            GALLERY_ID:   [MessageHandler(filters.TEXT & ~filters.COMMAND, gallery_got_id)],
+            GALLERY_WAIT: [
+                MessageHandler(filters.PHOTO, gallery_got_photo),
+                CommandHandler("done",        gallery_done),
+            ],
+        },
+        fallbacks=[
+            CommandHandler("cancel", cancel),
+            CommandHandler("menu",   cancel),
+            CallbackQueryHandler(cancel_via_menu, pattern="^menu_back$"),
+        ],
+        name="add_gallery",
+        per_message=False,
+    )
+
+    # ── Conversation: /process (інтерактивна обробка фото) ────────────────────
+    process_conv = ConversationHandler(
+        entry_points=[
+            CommandHandler("process",   process_start),
+            CallbackQueryHandler(process_start, pattern="^menu_process$"),
+        ],
+        states={
+            PROCESS_WAIT: [
+                MessageHandler(filters.PHOTO,               process_got_photo),
+                MessageHandler(filters.Document.IMAGE,      process_got_document),
+                CommandHandler("done",                      process_done),
+            ],
+        },
+        fallbacks=[
+            CommandHandler("cancel", cancel),
+            CommandHandler("menu",   cancel),
+            CallbackQueryHandler(cancel_via_menu, pattern="^menu_back$"),
+        ],
+        name="process_photos",
+        per_user=True,
+        per_message=False,
+    )
+
+    # ── Conversations (реєструємо ПЕРШИМИ, щоб перехоплювали свої callback/команди) ──
+    app.add_handler(add_conv)
+    app.add_handler(gallery_conv)
+    app.add_handler(process_conv)
+
+    # ── Глобальні callbacks (лише після conversations) ────────────────────────
+    app.add_handler(CallbackQueryHandler(
+        menu_callback,
+        pattern="^menu_(list|back|find|car|fitment|post|stock|sticker)$",
+    ))
+    app.add_handler(CallbackQueryHandler(print_callback,        pattern=r"^print_\d+$"))
+    app.add_handler(CallbackQueryHandler(post_nophoto_callback, pattern=r"^post_nophoto_"))
+
+    # ── Команди ───────────────────────────────────────────────────────────────
+    app.add_handler(CommandHandler("start",   cmd_start))
+    app.add_handler(CommandHandler("menu",    cmd_menu))
+    app.add_handler(CommandHandler("list",    cmd_list))
+    app.add_handler(CommandHandler("info",    cmd_info))
+    app.add_handler(CommandHandler("post",    cmd_post))
+    app.add_handler(CommandHandler("find",    cmd_find))
+    app.add_handler(CommandHandler("car",     cmd_car))
+    app.add_handler(CommandHandler("fitment", cmd_fitment))
+    app.add_handler(CommandHandler("print",   cmd_print))
+
+    # ── Текстовий диспетчер (меню-режими) ────────────────────────────────────
+    app.add_handler(
+        MessageHandler(
+            filters.TEXT & ~filters.COMMAND & filters.User(ALLOWED_USER_IDS),
+            awaiting_text_handler,
+        ),
+        group=2,
+    )
+
+    app.add_error_handler(error_handler)
+
+    logger.info("✅ CarWheel Bot started")
+    app.run_polling(
+        drop_pending_updates=True,
+        allowed_updates=Update.ALL_TYPES,
+    )
 
 
 if __name__ == "__main__":

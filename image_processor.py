@@ -100,3 +100,18 @@ def process_photo_from_url(url: str) -> bytes | None:
     except Exception as e:
         logger.error(f"process_photo_from_url error ({url}): {e}")
         return None
+
+
+def process_photo_bytes(photo_bytes: bytes) -> io.BytesIO | None:
+    """
+    Аліас для сумісності з bot.py.
+    Повертає io.BytesIO щоб reply_document міг одразу передати файл.
+    """
+    try:
+        result = process_photo(photo_bytes)
+        buf = io.BytesIO(result)
+        buf.name = "photo.jpg"  # деякі клієнти перевіряють .name
+        return buf
+    except Exception as e:
+        logger.error(f"process_photo_bytes error: {e}")
+        return None
