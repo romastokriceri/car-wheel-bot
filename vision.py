@@ -2,7 +2,7 @@
 vision.py — Аналізатор коліс/шин через Gemini Vision.
 
 Архітектура (3 етапи):
-  Етап 1 — gemini-2.5-pro читає 1–4 зображення і описує все у вільному тексті
+  Етап 1 — gemini-2.5-flash читає 1–4 зображення і описує все у вільному тексті
             (без response_schema — модель не перестраховується і не ставить null)
   Етап 2 — gemini-2.5-flash парсить текст у JSON за схемою
             (без зображення — швидко, точно, без таймаутів)
@@ -10,10 +10,20 @@ vision.py — Аналізатор коліс/шин через Gemini Vision.
             • виправляє ET/IS regex
             • узгоджує locher vs pcd
             • якщо pcd=null але є locher+zoll → шукає кандидатів у wheel_database
+
+  Обидва Gemini-виклики виконуються через asyncio.to_thread (щоб синхронний
+  gRPC-виклик не блокував event loop бота) і мають повторні спроби при
+  тимчасових помилках API (504/503/500/429). Якщо Етап 2 остаточно провалюється
+  після повторів — результат Етапу 1 НЕ викидається: спрацьовує regex-фолбек,
+  який витягує ET/PCD/locher/zoll прямо з вільного тексту.
+
+  analyze_tire_photo_pro() — те саме але через gemini-2.5-pro (повільно, зате точно).
+  Викликається вручну через кнопку "🧠 Передумати Pro" в боті.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -21,6 +31,12 @@ import io
 from typing import Any
 
 import google.generativeai as genai
+from google.api_core.exceptions import (
+    DeadlineExceeded,
+    InternalServerError,
+    ResourceExhausted,
+    ServiceUnavailable,
+)
 from PIL import Image
 
 from config import GEMINI_API_KEY
@@ -29,8 +45,10 @@ logger = logging.getLogger(__name__)
 
 genai.configure(api_key=GEMINI_API_KEY)
 
-# Pro — для аналізу зображення (точне розпізнавання маркування)
-_model_vision = genai.GenerativeModel("gemini-2.5-pro")
+# Flash — швидкий аналіз зображення (за замовчуванням)
+_model_vision = genai.GenerativeModel("gemini-2.5-flash")
+# Pro — точний аналіз (викликається вручну через кнопку)
+_model_vision_pro = genai.GenerativeModel("gemini-2.5-pro")
 # Flash — для парсингу тексту в JSON (швидко, без зображення)
 _model_parse  = genai.GenerativeModel("gemini-2.5-flash")
 
@@ -228,8 +246,11 @@ _PROMPT_PARSE = """\
 
 # ── Post-processing валідатор ─────────────────────────────────────────────────
 
-_ET_RE  = re.compile(r"\b(?:IS|ET)\s*(-?\d{1,3})\b", re.IGNORECASE)
-_PCD_RE = re.compile(r"\b(\d)x(\d{2,5}(?:\.\d)?)\b", re.IGNORECASE)
+_ET_RE    = re.compile(r"\b(?:IS|ET)\s*(-?\d{1,3})\b", re.IGNORECASE)
+_PCD_RE   = re.compile(r"\b(\d)x(\d{2,5}(?:\.\d)?)\b", re.IGNORECASE)
+# Best-effort регекси для fallback-парсингу (див. _fallback_parse_from_text)
+_HOLES_RE = re.compile(r"(\d)\s*(?:отвор|кріпильн)", re.IGNORECASE)
+_ZOLL_RE  = re.compile(r"\bx\s*(1[2-9]|2[0-2])\b", re.IGNORECASE)
 
 
 def _extract_et_from_text(raw: str) -> str | None:
@@ -268,13 +289,6 @@ def _db_lookup(locher: str | None, zoll: str | None, et: str | None) -> dict:
     """
     Шукає кандидатів у wheel_database за locher + zoll (+ et для звуження).
     Повертає dict з ключами 'pcd_candidates' і 'dia_candidates' або порожній dict.
-
-    Логіка:
-    - Перебираємо ALL_DB
-    - Фільтруємо за кількістю отворів (locher) і діаметром (zoll)
-    - Якщо ET відомий — залишаємо тільки ті де ET у діапазоні et_min..et_max
-    - Якщо збіг єдиний — одразу ставимо pcd/dia без питань
-    - Якщо кілька — повертаємо список кандидатів для логування
     """
     try:
         from wheel_database import ALL_DB
@@ -301,7 +315,7 @@ def _db_lookup(locher: str | None, zoll: str | None, et: str | None) -> dict:
     if not matches:
         return {}
 
-    pcds = list(dict.fromkeys(s.pcd for s in matches))  # унікальні, зберігаємо порядок
+    pcds = list(dict.fromkeys(s.pcd for s in matches))
     dias = list(dict.fromkeys(str(s.dia) for s in matches))
 
     logger.info(
@@ -311,14 +325,61 @@ def _db_lookup(locher: str | None, zoll: str | None, et: str | None) -> dict:
 
     result: dict = {"pcd_candidates": pcds, "dia_candidates": dias}
 
-    # Якщо один унікальний PCD — ставимо одразу
     if len(pcds) == 1:
         result["pcd"] = pcds[0]
-    # Якщо один унікальний DIA — ставимо одразу
     if len(dias) == 1:
         result["dia"] = dias[0]
 
     return result
+
+
+def _fallback_parse_from_text(raw_text: str) -> dict:
+    """
+    Грубий regex-фолбек на випадок, якщо Етап 2 (LLM-парсинг у JSON) остаточно
+    провалився після повторних спроб (наприклад через постійні 504 від Gemini).
+
+    Краще віддати користувачу часткові дані (ET/PCD/locher/zoll, якщо вдалось
+    розпізнати в тексті), ніж порожній результат — Етап 1 (vision, з картинками)
+    вже встиг відпрацювати і час/токени на нього вже витрачені.
+
+    Позначає результат прапорцем "_degraded": True, щоб виклична сторона
+    (бот) могла, наприклад, показати користувачу попередження або
+    запропонувати кнопку "🧠 Передумати Pro" для точнішого аналізу.
+    """
+    et          = _extract_et_from_text(raw_text)
+    pcd_match   = _PCD_RE.search(raw_text)
+    holes_match = _HOLES_RE.search(raw_text)
+    zoll_match  = _ZOLL_RE.search(raw_text)
+
+    has_disk_markers = bool(et or pcd_match or holes_match or zoll_match)
+
+    if not has_disk_markers and re.search(r"\bDOT\b", raw_text, re.IGNORECASE):
+        logger.warning("Fallback-парсинг: розпізнано як шина (без диск-маркерів)")
+        return {
+            "type": "reifen",
+            "_degraded": True,
+            "marke": None, "modell": None, "grosse": None, "felgentyp": None,
+            "dot": None, "saison": None, "profil_mm": None,
+            "belastung": None, "geschw": None,
+        }
+
+    logger.warning(
+        "Fallback-парсинг: et=%s pcd=%s locher=%s zoll=%s",
+        et, pcd_match.group(0) if pcd_match else None,
+        holes_match.group(1) if holes_match else None,
+        zoll_match.group(1) if zoll_match else None,
+    )
+    return {
+        "type": "felge",
+        "_degraded": True,
+        "modell": None,
+        "grosse": None,
+        "pcd": pcd_match.group(0) if pcd_match else None,
+        "et": et,
+        "zoll": zoll_match.group(1) if zoll_match else None,
+        "dia": None,
+        "locher": holes_match.group(1) if holes_match else None,
+    }
 
 
 def _post_process(data: dict, raw_markings: str) -> dict:
@@ -329,14 +390,12 @@ def _post_process(data: dict, raw_markings: str) -> dict:
     3. locher vs pcd: узгоджує
     4. pcd/dia: якщо null — шукає у wheel_database за locher+zoll+et
     """
-    # Рекурсивно очищаємо null-рядки
     def _clean_dict(d: dict) -> dict:
         return {k: (_clean_dict(v) if isinstance(v, dict) else _clean_null(v))
                 for k, v in d.items()}
 
     data = _clean_dict(data)
 
-    # Визначаємо де лежать поля диска
     target: dict | None = None
     if data.get("_type") == "felge":
         target = data
@@ -344,21 +403,18 @@ def _post_process(data: dict, raw_markings: str) -> dict:
         target = data.get("felge") or {}
 
     if target is not None:
-        # ET: якщо модель поставила null — спробуємо regex
         if not target.get("et"):
             extracted = _extract_et_from_text(raw_markings)
             if extracted:
                 logger.info("Post-process: витягнуто ET=%s з raw_markings regex", extracted)
                 target["et"] = extracted
 
-        # Якщо et містить 'IS' або 'ET' в рядку — витягаємо тільки цифру
         et_val = target.get("et")
         if et_val and isinstance(et_val, str):
             m = _ET_RE.search(et_val)
             if m:
                 target["et"] = m.group(1)
 
-        # locher vs pcd: узгоджуємо
         locher = target.get("locher")
         pcd    = target.get("pcd")
         if locher and pcd:
@@ -366,7 +422,6 @@ def _post_process(data: dict, raw_markings: str) -> dict:
             if fixed != pcd:
                 target["pcd"] = fixed
 
-        # wheel_database lookup — тільки якщо pcd або dia невідомі
         if not target.get("pcd") or not target.get("dia"):
             db = _db_lookup(
                 locher=target.get("locher"),
@@ -374,14 +429,12 @@ def _post_process(data: dict, raw_markings: str) -> dict:
                 et=target.get("et"),
             )
             if db:
-                # Заповнюємо тільки порожні поля — не перезаписуємо те що модель знайшла
                 if not target.get("pcd") and db.get("pcd"):
                     target["pcd"] = db["pcd"]
                     logger.info("Post-process: pcd=%s з wheel_database", db["pcd"])
                 if not target.get("dia") and db.get("dia"):
                     target["dia"] = db["dia"]
                     logger.info("Post-process: dia=%s з wheel_database", db["dia"])
-                # Якщо кілька кандидатів — логуємо для діагностики
                 if len(db.get("pcd_candidates", [])) > 1:
                     logger.info(
                         "Post-process: кілька PCD кандидатів %s — залишаємо null, потрібне уточнення",
@@ -394,19 +447,10 @@ def _post_process(data: dict, raw_markings: str) -> dict:
 # ── Препроцесинг зображення ───────────────────────────────────────────────────
 
 def _enhance_for_ocr(image: Image.Image) -> Image.Image:
-    """
-    Мінімальний препроцесинг — тільки масштаб і конвертація.
-
-    Агресивне підсилення контрасту/різкості руйнує дрібні деталі на брудних або
-    засвічених дисках. Gemini Pro добре читає оригінальне зображення; наше завдання —
-    лише передати розумний розмір і чистий RGB.
-    """
-    # Конвертуємо в RGB (якщо RGBA / палітра / CMYK)
+    """Мінімальний препроцесинг — тільки масштаб і конвертація."""
     if image.mode != "RGB":
         image = image.convert("RGB")
 
-    # Масштаб: Gemini найкраще читає деталі в діапазоні 1024–2048px.
-    # Більше — не дає переваг у розпізнаванні, але збільшує токени.
     w, h = image.size
     max_side = 2048
     if max(w, h) > max_side:
@@ -416,84 +460,163 @@ def _enhance_for_ocr(image: Image.Image) -> Image.Image:
     return image
 
 
-# ── Основна функція ───────────────────────────────────────────────────────────
+# ── Retry-обгортка для викликів Gemini API ─────────────────────────────────────
+# Покриває тимчасові помилки: 504 DeadlineExceeded, 503 ServiceUnavailable,
+# 500 InternalServerError, 429 ResourceExhausted. Усі інші винятки (наприклад
+# помилки схеми/аргументів) НЕ ретраяться і одразу летять нагору — як і раніше.
+
+_RETRYABLE_EXC = (DeadlineExceeded, ResourceExhausted, ServiceUnavailable, InternalServerError)
+
+
+async def _call_model_with_retry(
+    model: genai.GenerativeModel,
+    contents,
+    *,
+    generation_config,
+    timeout: int,
+    retries: int = 1,
+    backoff: float = 2.0,
+):
+    """
+    Викликає model.generate_content() через asyncio.to_thread — синхронний
+    gRPC-виклик інакше блокує весь event loop бота (а отже й усіх інших
+    користувачів) на весь час очікування відповіді Gemini.
+
+    При тимчасових помилках API повторює виклик до `retries` разів з
+    лінійним backoff (2с, 4с, 6с...).
+    """
+    last_exc: Exception | None = None
+    for attempt in range(1, retries + 2):
+        try:
+            return await asyncio.to_thread(
+                model.generate_content,
+                contents,
+                generation_config=generation_config,
+                request_options={"timeout": timeout},
+            )
+        except _RETRYABLE_EXC as e:
+            last_exc = e
+            if attempt <= retries:
+                wait = backoff * attempt
+                logger.warning(
+                    "%s: спроба %d/%d не вдалась (%s) — повтор через %.1fс",
+                    model.model_name, attempt, retries + 1, type(e).__name__, wait,
+                )
+                await asyncio.sleep(wait)
+            else:
+                logger.error(
+                    "%s: усі %d спроб(и) провалились (%s)",
+                    model.model_name, retries + 1, type(e).__name__,
+                )
+    raise last_exc
+
+
+# ── Внутрішній pipeline ───────────────────────────────────────────────────────
+
+async def _run_pipeline(photos_raw: list[bytes], vision_model: genai.GenerativeModel) -> dict:
+    """
+    Спільний двоетапний pipeline для Flash і Pro.
+    Етап 1 — vision_model аналізує зображення → вільний текст
+    Етап 2 — _model_parse парсить текст → JSON
+
+    Якщо Етап 2 остаточно провалюється після повторів — спрацьовує
+    regex-фолбек (_fallback_parse_from_text), щоб не втрачати вже отриманий
+    результат Етапу 1.
+    """
+    images = [_enhance_for_ocr(Image.open(io.BytesIO(b))) for b in photos_raw]
+    n = len(images)
+    logger.info("Vision: аналіз %d фото (модель: %s)", n, vision_model.model_name)
+
+    # Етап 1: вільний аналіз зображень (дорогий виклик — картинки, 1 повтор)
+    prompt_vision = _PROMPT_VISION.format(n=n)
+    timeout = 300 if "pro" in vision_model.model_name else 60
+    resp1 = await _call_model_with_retry(
+        vision_model,
+        [prompt_vision, *images],
+        generation_config=genai.types.GenerationConfig(temperature=0.2),
+        timeout=timeout,
+        retries=1,
+    )
+    raw_text = resp1.text
+    logger.info("=== VISION RAW TEXT ===\n%s\n======================", raw_text)
+
+    # Етап 2: парсинг тексту в JSON (дешевий виклик — без картинок, 2 повтори)
+    parse_prompt = _PROMPT_PARSE.format(raw_text=raw_text)
+    try:
+        resp2 = await _call_model_with_retry(
+            _model_parse,
+            parse_prompt,
+            generation_config=_GEN_CONFIG,
+            timeout=45,
+            retries=2,
+        )
+        data = json.loads(resp2.text)
+    except (*_RETRYABLE_EXC, json.JSONDecodeError) as e:
+        logger.error(
+            "Етап 2 (JSON-парсинг) остаточно провалився (%s) — fallback на regex-екстракцію з raw_text",
+            type(e).__name__, exc_info=True,
+        )
+        data = _fallback_parse_from_text(raw_text)
+
+    logger.info("=== VISION JSON RESULT ===")
+    logger.info("STEP1 holes:    %s", data.pop("step1_count_holes_strictly", "—"))
+    logger.info("STEP2 markings: %s", data.pop("step2_raw_markings_scan",    "—"))
+    logger.info("STEP3 reason:   %s", data.pop("step3_final_reasoning",       "—"))
+    logger.info("==========================")
+
+    item_type = data.pop("type", "reifen")
+
+    if item_type == "felge":
+        data["_type"] = "felge"
+        return _post_process(data, raw_text)
+
+    if item_type == "komplett":
+        data["_type"] = "komplett"
+        reifen = data.get("reifen") or {}
+        if reifen.get("grosse") and not reifen.get("felgentyp"):
+            from sheets import split_grosse
+            reifen["grosse"], reifen["felgentyp"] = split_grosse(reifen["grosse"])
+        return _post_process(data, raw_text)
+
+    data["_type"] = "reifen"
+    if data.get("grosse") and not data.get("felgentyp"):
+        from sheets import split_grosse
+        data["grosse"], data["felgentyp"] = split_grosse(data["grosse"])
+    return data
+
+
+# ── Основні публічні функції ──────────────────────────────────────────────────
 
 async def analyze_tire_photo(photo_bytes: bytes | list[bytes]) -> dict:
     """
-    Аналізує 1–4 фото одного колеса через двоетапний pipeline.
-
-    Приймає:
-      photo_bytes: bytes        — одне фото (зворотна сумісність)
-      photo_bytes: list[bytes]  — до 4 фото одного колеса з різних ракурсів
-
-    Повертає dict з _type='reifen'|'felge'|'komplett', або {} при помилці.
+    Швидкий аналіз через gemini-2.5-flash (за замовчуванням).
+    Приймає 1–4 фото. Повертає dict з _type або {} при помилці.
     """
-    # Нормалізуємо вхід — завжди список
-    if isinstance(photo_bytes, bytes):
-        photos_raw = [photo_bytes]
-    else:
-        photos_raw = list(photo_bytes[:4])  # Gemini обробляє до 4 зображень оптимально
-
+    photos_raw = [photo_bytes] if isinstance(photo_bytes, bytes) else list(photo_bytes[:4])
     try:
-        # Препроцесинг кожного фото
-        images = [_enhance_for_ocr(Image.open(io.BytesIO(b))) for b in photos_raw]
-        n = len(images)
-        logger.info("Vision: аналіз %d фото", n)
-
-        # ── Етап 1: вільний аналіз зображень (Pro) ───────────────────────────
-        prompt_vision = _PROMPT_VISION.format(n=n)
-        resp1 = _model_vision.generate_content(
-            [prompt_vision, *images],
-            generation_config=genai.types.GenerationConfig(temperature=0.2),
-            request_options={"timeout": 90},
-        )
-        raw_text = resp1.text
-        logger.info("=== VISION RAW TEXT ===\n%s\n======================", raw_text)
-
-        # ── Етап 2: парсинг тексту в JSON (Flash) ────────────────────────────
-        parse_prompt = _PROMPT_PARSE.format(raw_text=raw_text)
-        resp2 = _model_parse.generate_content(
-            parse_prompt,
-            generation_config=_GEN_CONFIG,
-            request_options={"timeout": 30},
-        )
-        data = json.loads(resp2.text)
-
-        # Логуємо chain-of-thought
-        logger.info("=== VISION JSON RESULT ===")
-        logger.info("STEP1 holes:    %s", data.pop("step1_count_holes_strictly", "—"))
-        logger.info("STEP2 markings: %s", data.pop("step2_raw_markings_scan",    "—"))
-        logger.info("STEP3 reason:   %s", data.pop("step3_final_reasoning",       "—"))
-        logger.info("==========================")
-
-        item_type = data.pop("type", "reifen")
-
-        if item_type == "felge":
-            data["_type"] = "felge"
-            return _post_process(data, raw_text)
-
-        if item_type == "komplett":
-            data["_type"] = "komplett"
-            reifen = data.get("reifen") or {}
-            if reifen.get("grosse") and not reifen.get("felgentyp"):
-                from sheets import split_grosse
-                reifen["grosse"], reifen["felgentyp"] = split_grosse(reifen["grosse"])
-            return _post_process(data, raw_text)
-
-        data["_type"] = "reifen"
-        if data.get("grosse") and not data.get("felgentyp"):
-            from sheets import split_grosse
-            data["grosse"], data["felgentyp"] = split_grosse(data["grosse"])
-        return data
-
+        return await _run_pipeline(photos_raw, _model_vision)
     except json.JSONDecodeError as e:
-        raw = locals().get("resp2", None)
-        logger.error("Vision JSON parse error: %s | Raw: %s", e, getattr(raw, "text", "")[:300])
+        logger.error("Vision JSON parse error: %s", e)
         return {}
     except Exception as e:
         logger.error("Vision global error: %s", e, exc_info=True)
         return {}
 
+
+async def analyze_tire_photo_pro(photo_bytes: bytes | list[bytes]) -> dict:
+    """
+    Точний аналіз через gemini-2.5-pro (повільно, ~1–3 хв).
+    Викликається вручну через кнопку '🧠 Передумати Pro'.
+    """
+    photos_raw = [photo_bytes] if isinstance(photo_bytes, bytes) else list(photo_bytes[:4])
+    try:
+        return await _run_pipeline(photos_raw, _model_vision_pro)
+    except json.JSONDecodeError as e:
+        logger.error("Vision Pro JSON parse error: %s", e)
+        return {}
+    except Exception as e:
+        logger.error("Vision Pro global error: %s", e, exc_info=True)
+        return {}
 
 
 # ── Форматери для Telegram ─────────────────────────────────────────────────────
@@ -521,7 +644,7 @@ def format_tire_summary(data: dict) -> str:
 
 
 def format_disk_summary(data: dict) -> str:
-    lines = [
+    return "\n".join([
         f"🔹 Модель:  *{_v(data, 'modell')}*",
         f"🔹 Breite:  *{_v(data, 'grosse')}*",
         f"🔹 PCD:     *{_v(data, 'pcd')}*",
@@ -529,8 +652,7 @@ def format_disk_summary(data: dict) -> str:
         f"🔹 Zoll:    *{_v(data, 'zoll')}*",
         f"🔹 DIA:     *{_v(data, 'dia')}*",
         f"🔹 Löcher:  *{_v(data, 'locher')}*",
-    ]
-    return "\n".join(lines)
+    ])
 
 
 def format_komplett_summary(data: dict) -> str:

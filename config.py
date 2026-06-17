@@ -32,32 +32,7 @@ GEMINI_API_KEY    = os.environ["GEMINI_API_KEY"]
 ANTHROPIC_API_KEY = os.environ["ANTHROPIC_API_KEY"]
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# Аркуш «Tires»
-#
-#   A(1)  — порожня / допоміжна
-#   B(2)  — Status
-#   C(3)  — ID
-#   D(4)  — Marke
-#   E(5)  — Modell
-#   F(6)  — Größe        ← тільки розмір: "195/60"
-#   G(7)  — Felgentyp    ← тип обода: "R15C", "R16", "R17" тощо  ⬅ НОВА КОЛОНКА
-#   H(8)  — DOT          (було G7, зсунуто +1)
-#   I(9)  — Saison       (було H8)
-#   J(10) — Set          (було I9)
-#   K(11) — Durchschnitt (було J10)
-#   L(12) — Belastungsindex (було K11)
-#   M(13) — Geschwindigkeitsindex (було L12)
-#   N(14) — Felgen       (було M13)
-#   O(15) — Comment      (було N14)
-#   P(16) — Preis        (було O15)
-#   Q(17) — Montage      (було P16)
-#   R(18) — AK_Link      (було Q17)
-#   S(19) — Verkaufsdatum (було R18)
-#   T(20) — Einkaufspreis (було S19)
-#   U(21) — Einkaufsdatum (було T20)
-#
-# ⚠️  ВАЖЛИВО: перед деплоєм вручну встав у Google Sheets нову колонку G
-#     і назви заголовок "Felgentyp". Всі дані в колонках H–U зсуваються автоматично.
+# Аркуш «Tires» (БЕЗ індексів Belastung/Geschw та БЕЗ Montage)
 # ═══════════════════════════════════════════════════════════════════════════════
 SHEET_NAME       = "Tires"
 
@@ -65,22 +40,20 @@ COL_STATUS       = 2   # B
 COL_ID           = 3   # C
 COL_MARKE        = 4   # D
 COL_MODELL       = 5   # E
-COL_GROSSE       = 6   # F  — розмір без типу обода: "195/60"
-COL_FELGENTYP    = 7   # G  — тип обода: "R15C", "R16"  ⬅ НОВА
-COL_DOT          = 8   # H  (було 7)
-COL_SAISON       = 9   # I  (було 8)
-COL_SET          = 10  # J  (було 9)
-COL_DURCHSCHNITT = 11  # K  (було 10)
-COL_BELASTUNG    = 12  # L  (було 11)
-COL_GESCHW       = 13  # M  (було 12)
-COL_FELGEN       = 14  # N  (було 13)
-COL_COMMENT      = 15  # O  (було 14)
-COL_PREIS        = 16  # P  (було 15)
-COL_MONTAGE      = 17  # Q  (було 16)
-COL_AK_LINK      = 18  # R  (було 17)
-COL_VERKAUF_DAT  = 19  # S  (було 18)
-COL_EINKAUF_PR   = 20  # T  (було 19)
-COL_EINKAUF_DAT  = 21  # U  (було 20)
+COL_GROSSE       = 6   # F  — розмір: "195/60"
+COL_FELGENTYP    = 7   # G  — тип обода / Zoll: "R16"
+COL_DOT          = 8   # H
+COL_SAISON       = 9   # I
+COL_SET          = 10  # J
+COL_DURCHSCHNITT = 11  # K  — Протектор (hscl)
+COL_FELGEN       = 12  # L  — Прив'язка до дисків (зсунулося вліво)
+COL_COMMENT      = 13  # M  — Coment (зсунулося вліво)
+COL_EINKAUF_PR   = 14  # N  — Einkaufspreis (Закупка)
+COL_PREIS        = 15  # O  — Preis (Продаж)
+COL_CLIENT       = 16  # P  — Client (твоє колишнє Coment_2)
+COL_VERKAUF_DAT  = 17  # Q  — Verkaufsdatum
+COL_EINKAUF_DAT  = 18  # R  — Einkaufsdatum
+COL_PHOTO        = 19  # S  — Photo_Folder
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Аркуш «Photos»
@@ -97,22 +70,22 @@ PCOL_USED_IN_POST  = 7   # G
 PCOL_INDEX         = 8   # H
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# Аркуш «Диски»
+# Аркуш «Диски» (Згідно з твоїм актуальним скріном, де B — це ID)
 # ═══════════════════════════════════════════════════════════════════════════════
 FELGEN_SHEET_NAME  = "Диски"
 
-FCOL_STATUS        = 2   # B
-FCOL_ID            = 3   # C
-FCOL_MARKE         = 4   # D
-FCOL_MODELL        = 5   # E
-FCOL_SET           = 6   # F
-FCOL_STANDORT      = 7   # G
-FCOL_PREIS         = 8   # H
-FCOL_GROSSE        = 9   # I
-FCOL_PCD           = 10  # J
-FCOL_ET            = 11  # K
-FCOL_ZOLL          = 12  # L
-FCOL_DIA           = 13  # M
-FCOL_LOECHER       = 14  # N
-FCOL_PHOTO_FOLDER  = 15  # O
-FCOL_KOMMENTAR     = 16  # P
+FCOL_ID            = 2   # B  — ID тепер починається строго з B
+FCOL_MARKE         = 3   # C  — Reifen (Бренд диска)
+FCOL_MODELL        = 4   # D  — Modell
+FCOL_SET           = 5   # E  — Set
+FCOL_EINKAUF_PR    = 6   # F  — Einkaufspreis
+FCOL_GROSSE        = 7   # G  — Größe
+FCOL_PCD           = 8   # H  — PCD
+FCOL_ET            = 9   # I  — ET
+FCOL_ZOLL          = 10  # J  — Zoll
+FCOL_DIA           = 11  # K  — DIA
+FCOL_LOECHER       = 12  # L  — Löcher
+FCOL_KOMMENTAR     = 13  # M  — Comentare
+FCOL_CLIENT        = 14  # N  — Client
+FCOL_VERKAUF_DAT   = 15  # O  — Verkaufsdatum
+FCOL_PHOTO_FOLDER  = 16  # P  — Photo_Folder

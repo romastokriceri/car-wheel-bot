@@ -1,6 +1,7 @@
 from __future__ import annotations
 import logging
 from datetime import datetime, timezone
+from typing import Optional
 import gspread
 from google.oauth2.service_account import Credentials
 from config import (
@@ -16,6 +17,32 @@ SCOPES = [
     "https://www.googleapis.com/auth/spreadsheets",
     "https://www.googleapis.com/auth/drive",
 ]
+
+# Назви заголовків, прив'язані до позицій колонок з конфіга (а не до тексту
+# в рядку 1 самої таблиці). Передаються в get_all_records(expected_headers=...),
+# щоб gspread не намагався сам визначати унікальність заголовків — він просто
+# мапить ці фіксовані назви на колонки за позицією. Це усуває помилку
+# "the header row in the worksheet is not unique", яка виникає коли в Google
+# Sheets є дублікат або порожній заголовок у рядку 1.
+_EXPECTED_HEADERS_BY_COL = {
+    PCOL_TIRE_ID:       "Tire_ID",
+    PCOL_TYPE:          "Type",
+    PCOL_CLOUDINARY_ID: "Cloudinary_ID",
+    PCOL_URL:            "URL",
+    PCOL_UPLOADED_AT:   "Uploaded_At",
+    PCOL_USED_IN_POST:  "Used_In_Post",
+    PCOL_INDEX:         "Index",
+}
+
+
+def _expected_headers() -> list[str]:
+    """
+    Будує список заголовків за позицією колонки: ["", "Tire_ID", "Type", ...].
+    Колонка A (порожня/автонумерація рядків) отримує заголовок "" — gspread
+    очікує список довжиною = кількості колонок з даними, починаючи з A.
+    """
+    max_col = max(_EXPECTED_HEADERS_BY_COL)
+    return [_EXPECTED_HEADERS_BY_COL.get(col, "") for col in range(1, max_col + 1)]
 
 
 def _get_sheet() -> gspread.Worksheet:
@@ -83,7 +110,7 @@ def get_photos(tire_id: str, photo_type: Optional[str] = None) -> list[dict]:
     """
     try:
         sheet = _get_sheet()
-        all_rows = sheet.get_all_records()
+        all_rows = sheet.get_all_records(expected_headers=_expected_headers())
 
         def match(r):
             if str(r.get("Tire_ID", "")).strip() != tire_id:
@@ -128,7 +155,7 @@ def mark_used_in_post(tire_id: str) -> bool:
     """Позначає всі gallery-фото товару як Used_In_Post = TRUE"""
     try:
         sheet = _get_sheet()
-        all_rows = sheet.get_all_records()
+        all_rows = sheet.get_all_records(expected_headers=_expected_headers())
         # get_all_records повертає рядки починаючи з row 2
         for i, row in enumerate(all_rows, start=2):
             if (str(row.get("Tire_ID", "")).strip() == tire_id

@@ -4,10 +4,14 @@ import re
 import gspread
 from google.oauth2.service_account import Credentials
 from config import (
-    GOOGLE_SHEETS_ID, GOOGLE_CREDENTIALS_FILE, SHEET_NAME,
+    GOOGLE_SHEETS_ID, GOOGLE_CREDENTIALS_FILE, SHEET_NAME, FELGEN_SHEET_NAME,
     COL_STATUS, COL_ID, COL_MARKE, COL_MODELL, COL_GROSSE, COL_FELGENTYP,
     COL_DOT, COL_SAISON, COL_SET, COL_DURCHSCHNITT,
-    COL_BELASTUNG, COL_GESCHW, COL_FELGEN, COL_COMMENT, COL_PREIS,
+    COL_FELGEN, COL_COMMENT, COL_EINKAUF_PR, COL_PREIS, COL_CLIENT,
+    COL_VERKAUF_DAT, COL_EINKAUF_DAT, COL_PHOTO,
+    FCOL_ID, FCOL_MARKE, FCOL_MODELL, FCOL_SET, FCOL_EINKAUF_PR,
+    FCOL_GROSSE, FCOL_PCD, FCOL_ET, FCOL_ZOLL, FCOL_DIA, FCOL_LOECHER,
+    FCOL_KOMMENTAR, FCOL_CLIENT, FCOL_VERKAUF_DAT, FCOL_PHOTO_FOLDER,
 )
 
 logger = logging.getLogger(__name__)
@@ -115,20 +119,21 @@ def _normalize_row(row: dict) -> dict:
         raw_size, raw_felgtyp = split_grosse(raw_size)
 
     return {
-        "id":        pick("ID"),
-        "status":    pick("Status", "Статус"),
-        "marke":     pick("Marke", "Марка"),
-        "modell":    pick("Modell", "Модель"),
-        "grosse":    raw_size,
-        "felgentyp": raw_felgtyp,
-        "dot":       pick("DOT", "Dot"),
-        "saison":    pick("Saison", "Сезон"),
-        "set":       pick("Set", "Кількість", "Menge"),
-        "profil_mm": pick("Profil", "Ø mm", "Durchschnitt", "Профіль"),
-        "belastung": pick("LI", "Belastung", "Belastungsindex"),
-        "geschw":    pick("SI", "Geschw", "Geschwindigkeit"),
-        "comment":   pick("Kommentar", "Zustand", "Коментар", "Comment"),
-        "preis":     pick("Preis", "Ціна", "Price"),
+        "id":            pick("ID"),
+        "status":        pick("Status", "Статус"),
+        "marke":         pick("Marke", "Марка"),
+        "modell":        pick("Modell", "Модель"),
+        "grosse":        raw_size,
+        "felgentyp":     raw_felgtyp,
+        "dot":           pick("DOT", "Dot"),
+        "saison":        pick("Saison", "Сезон"),
+        "set":           pick("Set", "Кількість", "Menge"),
+        "profil_mm":     pick("Profil", "Ø mm", "Durchschnitt", "Профіль"),
+        "felgen":        pick("Felgen"),
+        "comment":       pick("Kommentar", "Zustand", "Коментар", "Comment"),
+        "einkaufspreis": pick("Einkaufspreis", "Закупка"),
+        "preis":         pick("Preis", "Ціна", "Price"),
+        "client":        pick("Client", "Клієнт"),
     }
 
 
@@ -146,8 +151,8 @@ def get_next_id(sheet: gspread.Worksheet) -> str:
 
     # ID з листа Диски
     try:
-        felgen_sheet = sheet.spreadsheet.worksheet("Диски")
-        felgen_ids = felgen_sheet.col_values(COL_ID)[1:]
+        felgen_sheet = sheet.spreadsheet.worksheet(FELGEN_SHEET_NAME)
+        felgen_ids = felgen_sheet.col_values(FCOL_ID)[1:]
         numeric += [int(i) for i in felgen_ids if i.strip().isdigit()]
     except Exception as e:
         logger.warning(f"get_next_id: не вдалося прочитати лист 'Диски': {e}")
@@ -158,22 +163,8 @@ def get_next_id(sheet: gspread.Worksheet) -> str:
 
 # ── Запис ─────────────────────────────────────────────────────────────────────
 
-# Колонки аркуша «Диски» (A=1 … P=16)
-_D_STATUS   = 2   # B — Status
-_D_ID       = 3   # C — ID
-_D_REIFEN   = 4   # D — Marke диска
-_D_MODELL   = 5   # E — KBA / Modell
-_D_SET      = 6   # F — Anzahl im Set
-_D_STANDORT = 7   # G — Standort
-_D_PREIS    = 8   # H — Preis
-_D_GROSSE   = 9   # I — Größe (напр. "7,5J x 17")
-_D_PCD      = 10  # J — PCD
-_D_ET       = 11  # K — ET
-_D_ZOLL     = 12  # L — Zoll
-_D_DIA      = 13  # M — DIA
-_D_LOECHER  = 14  # N — Anzahl der Löcher
-_D_PHOTO    = 15  # O — Photo_Folder
-_D_COMMENT  = 16  # P — Kommentar
+# Колонки аркуша «Диски» беремо напряму з config.py (FCOL_*), щоб не
+# розходитись із реальною структурою таблиці при майбутніх змінах колонок.
 
 
 def _is_komplett(vision_data: dict) -> bool:
@@ -194,40 +185,46 @@ def add_felgen(
     Очікувані ключі felgen_data (всі необов'язкові):
         pcd, et, zoll, dia, loecher,
         felgen_marke, felgen_modell, felgen_grosse
+
+    Примітка: price тут записується в Einkaufspreis (закупка), бо в новій
+    схемі «Диски» немає окремої колонки продажної ціни — лист «Диски»
+    відстежує лише закупку/наявність. Продажна ціна ведеться на рівні Tires.
     """
     try:
         client = _get_client()
-        sheet  = client.open_by_key(GOOGLE_SHEETS_ID).worksheet("Диски")
+        sheet  = client.open_by_key(GOOGLE_SHEETS_ID).worksheet(FELGEN_SHEET_NAME)
 
-        # Визначаємо номер наступного рядку по колонці C (ID)
-        next_row = len(sheet.col_values(_D_ID)) + 1
+        # Визначаємо номер наступного рядку по колонці ID (тепер B)
+        next_row = len(sheet.col_values(FCOL_ID)) + 1
 
-        # Дані пишемо явно з колонки C — A і B не чіпаємо (статус не пишемо)
-        data = [
-            felgen_id,                               # C  — ID
-            felgen_data.get("felgen_marke")  or "",  # D  — Reifen (марка диска)
-            felgen_data.get("felgen_modell") or "",  # E  — Modell / KBA
-            set_count,                               # F  — Anzahl im Set
-            "",                                      # G  — Standort (порожньо)
-            f"{price},00€" if price else "",         # H  — Preis
-            felgen_data.get("felgen_grosse") or "",  # I  — Größe
-            felgen_data.get("pcd")           or "",  # J  — PCD
-            felgen_data.get("et")            or "",  # K  — ET
-            felgen_data.get("zoll")          or "",  # L  — Zoll
-            felgen_data.get("dia")           or "",  # M  — DIA
-            felgen_data.get("loecher")       or "",  # N  — Anzahl der Löcher
-            "",                                      # O  — Photo_Folder (порожньо)
-            comment,                                 # P  — Kommentar
-        ]
+        # Мапа колонка → значення. Не залежить від суміжності колонок —
+        # кожне поле пишеться явно в свою позицію з config.py.
+        values_by_col = {
+            FCOL_ID:         felgen_id,
+            FCOL_MARKE:      felgen_data.get("felgen_marke")  or "",
+            FCOL_MODELL:     felgen_data.get("felgen_modell") or "",
+            FCOL_SET:        set_count,
+            FCOL_EINKAUF_PR: f"{price},00€" if price else "",
+            FCOL_GROSSE:     felgen_data.get("felgen_grosse") or "",
+            FCOL_PCD:        felgen_data.get("pcd")           or "",
+            FCOL_ET:         felgen_data.get("et")            or "",
+            FCOL_ZOLL:       felgen_data.get("zoll")          or "",
+            FCOL_DIA:        felgen_data.get("dia")           or "",
+            FCOL_LOECHER:    felgen_data.get("loecher")       or "",
+            FCOL_KOMMENTAR:  comment,
+        }
 
-        # Записуємо рівно в діапазон C{next_row}:P{next_row}
-        end_col = chr(ord("C") + len(data) - 1)   # = "P"
+        min_col, max_col = min(values_by_col), max(values_by_col)
+        row = [values_by_col.get(col, "") for col in range(min_col, max_col + 1)]
+
+        start_a1 = gspread.utils.rowcol_to_a1(next_row, min_col)
+        end_a1   = gspread.utils.rowcol_to_a1(next_row, max_col)
         sheet.update(
-            f"C{next_row}:{end_col}{next_row}",
-            [data],
+            f"{start_a1}:{end_a1}",
+            [row],
             value_input_option="USER_ENTERED",
         )
-        logger.info(f"Added felgen {felgen_id} to 'Диски' row {next_row} | pcd={felgen_data.get('pcd')!r}")
+        logger.info(f"Added felgen {felgen_id} to '{FELGEN_SHEET_NAME}' row {next_row} | pcd={felgen_data.get('pcd')!r}")
     except Exception as e:
         logger.error(f"add_felgen error: {e}")
 
@@ -252,33 +249,37 @@ def add_tire(vision_data: dict, price: str, set_count: str, tire_id: str | None 
     if raw_grosse and not raw_felgtyp:
         raw_grosse, raw_felgtyp = split_grosse(raw_grosse)
 
-    # Визначаємо номер наступного рядку по колонці C (ID)
+    # Визначаємо номер наступного рядку по колонці ID
     next_row = len(sheet.col_values(COL_ID)) + 1
 
-    # Пишемо починаючи з C — A і B (Status dropdown) не чіпаємо
-    # C=ID  D=Marke  E=Modell  F=Größe  G=Felgentyp  H=DOT  I=Saison
-    # J=Set  K=Durchschnitt  L=Belastung  M=Geschw  N=Felgen  O=Comment  P=Preis
-    data = [
-        tire_id,                                 # C  — ID
-        vision_data.get("marke")     or "",      # D  — Marke
-        vision_data.get("modell")    or "",      # E  — Modell
-        raw_grosse,                              # F  — Größe
-        raw_felgtyp,                             # G  — Felgentyp
-        vision_data.get("dot")       or "",      # H  — DOT
-        vision_data.get("saison")    or "",      # I  — Saison
-        set_count,                               # J  — Set
-        vision_data.get("profil_mm") or "",      # K  — Durchschnitt
-        vision_data.get("belastung") or "",      # L  — Belastung
-        vision_data.get("geschw")    or "",      # M  — Geschw
-        "",                                      # N  — Felgen (заповнюється окремо для komplett)
-        vision_data.get("zustand")   or "",      # O  — Comment
-        f"{price},00€" if price else "",         # P  — Preis
-    ]
+    # Мапа колонка → значення. Кожне поле пишеться явно у свою позицію
+    # з config.py, тож порядок колонок у таблиці можна змінювати без
+    # переписування цього коду — достатньо оновити COL_* в config.py.
+    values_by_col = {
+        COL_ID:           tire_id,
+        COL_MARKE:        vision_data.get("marke")     or "",
+        COL_MODELL:       vision_data.get("modell")    or "",
+        COL_GROSSE:       raw_grosse,
+        COL_FELGENTYP:    raw_felgtyp,
+        COL_DOT:          vision_data.get("dot")       or "",
+        COL_SAISON:       vision_data.get("saison")    or "",
+        COL_SET:          set_count,
+        COL_DURCHSCHNITT: vision_data.get("profil_mm") or "",
+        COL_FELGEN:       "",  # заповнюється окремо для komplett (прив'язка до 'Диски')
+        COL_COMMENT:      vision_data.get("zustand")   or "",
+        COL_EINKAUF_PR:   "",  # закупка заповнюється вручну/окремим флоу
+        COL_PREIS:        f"{price},00€" if price else "",
+        COL_CLIENT:       "",
+    }
 
-    # C + 14 елементів = C:P
+    min_col, max_col = min(values_by_col), max(values_by_col)
+    row = [values_by_col.get(col, "") for col in range(min_col, max_col + 1)]
+
+    start_a1 = gspread.utils.rowcol_to_a1(next_row, min_col)
+    end_a1   = gspread.utils.rowcol_to_a1(next_row, max_col)
     sheet.update(
-        f"C{next_row}:P{next_row}",
-        [data],
+        f"{start_a1}:{end_a1}",
+        [row],
         value_input_option="USER_ENTERED",
     )
     logger.info(f"Added tire {tire_id} row {next_row} | grosse={raw_grosse!r} felgentyp={raw_felgtyp!r}")
@@ -321,20 +322,23 @@ def get_tire_by_id(tire_id: str) -> dict | None:
             raw_grosse, raw_felgtyp = split_grosse(raw_grosse)
 
         return {
-            "id":        g(COL_ID),
-            "status":    g(COL_STATUS),
-            "marke":     g(COL_MARKE),
-            "modell":    g(COL_MODELL),
-            "grosse":    raw_grosse,
-            "felgentyp": raw_felgtyp,
-            "dot":       g(COL_DOT),
-            "saison":    g(COL_SAISON),
-            "set":       g(COL_SET),
-            "profil_mm": g(COL_DURCHSCHNITT),
-            "belastung": g(COL_BELASTUNG),
-            "geschw":    g(COL_GESCHW),
-            "comment":   g(COL_COMMENT),
-            "preis":     g(COL_PREIS),
+            "id":            g(COL_ID),
+            "status":        g(COL_STATUS),
+            "marke":         g(COL_MARKE),
+            "modell":        g(COL_MODELL),
+            "grosse":        raw_grosse,
+            "felgentyp":     raw_felgtyp,
+            "dot":           g(COL_DOT),
+            "saison":        g(COL_SAISON),
+            "set":           g(COL_SET),
+            "profil_mm":     g(COL_DURCHSCHNITT),
+            "felgen":        g(COL_FELGEN),
+            "comment":       g(COL_COMMENT),
+            "einkaufspreis": g(COL_EINKAUF_PR),
+            "preis":         g(COL_PREIS),
+            "client":        g(COL_CLIENT),
+            "verkaufsdatum": g(COL_VERKAUF_DAT),
+            "einkaufsdatum": g(COL_EINKAUF_DAT),
         }
     except Exception as e:
         logger.error(f"get_tire_by_id error: {e}")
@@ -384,7 +388,7 @@ def get_felgen_stock() -> list[dict]:
     """Читає лист 'Диски' і повертає список дисків зі складу."""
     try:
         client = _get_client()
-        sheet  = client.open_by_key(GOOGLE_SHEETS_ID).worksheet("Диски")
+        sheet  = client.open_by_key(GOOGLE_SHEETS_ID).worksheet(FELGEN_SHEET_NAME)
         rows   = _safe_get_all_rows(sheet)
         result = []
         for row in rows:

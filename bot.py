@@ -156,6 +156,23 @@ def md_escape(text: str) -> str:
     return text
 
 
+def _escape_vision_data(obj):
+    """Рекурсивно екранує Markdown-спецсимволи в усіх string-значеннях
+    об'єкта, який повертає Gemini Vision (dict / list / str).
+
+    Потрібно, бо назви моделей шин чи дисків можуть містити символи
+    типу '*' (напр. 'Winter i*cept RS3') — без екранування Telegram
+    видає 'Can't parse entities' і повідомлення з результатом взагалі
+    не доходить до користувача."""
+    if isinstance(obj, dict):
+        return {k: _escape_vision_data(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_escape_vision_data(v) for v in obj]
+    if isinstance(obj, str):
+        return md_escape(obj)
+    return obj
+
+
 # ── Клавіатури ────────────────────────────────────────────────────────────────
 
 def main_menu_keyboard() -> InlineKeyboardMarkup:
@@ -551,6 +568,7 @@ async def add_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     text = (
         "📸 Надішли фото шини.\n"
         "Gemini Vision розпізнає дані автоматично.\n\n"
+        "💡 _Дрібні штампи (ET/IS, KBA) краще читаються, якщо надіслати як файл (Document)_\n\n"
         "_/cancel — повернутись у меню_"
     )
     if update.callback_query:
@@ -576,13 +594,32 @@ def analyze_keyboard(n: int) -> InlineKeyboardMarkup:
     ])
 
 
+async def _extract_photo_bytes(update: Update) -> bytes | None:
+    """Дістає байти зображення з повідомлення.
+
+    Пріоритет — Document (файл): Telegram не стискає його, тому дрібні
+    штамповані коди (ET/IS, J, KBA) залишаються читабельними. 'Звичайне'
+    фото підтримується як запасний варіант, але Telegram ресайзить і
+    стискає його — це може погіршити розпізнавання дрібного тексту."""
+    msg = update.message
+    if msg.document and msg.document.mime_type and msg.document.mime_type.startswith("image/"):
+        tg_file = await msg.document.get_file()
+    elif msg.photo:
+        tg_file = await msg.photo[-1].get_file()
+    else:
+        return None
+    return bytes(await tg_file.download_as_bytearray())
+
+
 async def add_got_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     """Отримуємо перше фото — зберігаємо і питаємо чи є ще."""
     if not _is_allowed(update):
         return ConversationHandler.END
 
-    photo_file  = await update.message.photo[-1].get_file()
-    photo_bytes = bytes(await photo_file.download_as_bytearray())
+    photo_bytes = await _extract_photo_bytes(update)
+    if photo_bytes is None:
+        await update.message.reply_text("❌ Не вдалось прочитати фото. Спробуй ще раз.")
+        return ADD_PHOTO
 
     photos: list[bytes] = ctx.user_data.setdefault("photos_bytes", [])
     photos.append(photo_bytes)
@@ -593,7 +630,8 @@ async def add_got_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     await update.message.reply_text(
         f"📸 *Фото {n} отримано.*\n\n"
         f"Надішли ще фото _(крупний план маркування — IS/ET, J, KBA)_ "
-        f"або натисни *Аналізувати*:",
+        f"або натисни *Аналізувати*:\n\n"
+        f"💡 _Для дрібного тексту краще надсилати як файл (Document), а не звичайне фото_",
         parse_mode="Markdown",
         reply_markup=analyze_keyboard(n),
     )
@@ -605,8 +643,10 @@ async def add_more_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     if not _is_allowed(update):
         return ConversationHandler.END
 
-    photo_file  = await update.message.photo[-1].get_file()
-    photo_bytes = bytes(await photo_file.download_as_bytearray())
+    photo_bytes = await _extract_photo_bytes(update)
+    if photo_bytes is None:
+        await update.message.reply_text("❌ Не вдалось прочитати фото. Спробуй ще раз.")
+        return ADD_PHOTO_WAIT
 
     photos: list[bytes] = ctx.user_data.setdefault("photos_bytes", [])
     if len(photos) < 4:
@@ -647,6 +687,11 @@ async def analyze_now_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -
             "😕 Не вдалось розпізнати. Надішли інше фото або /cancel"
         )
         return ADD_PHOTO
+
+    # Екрануємо Markdown-спецсимволи в усьому, що повернув Gemini Vision —
+    # інакше зірочки/підкреслення в назвах моделей зламають parse_mode="Markdown"
+    # і повідомлення з результатом не дійде (саме це сталось у логах вище).
+    data = _escape_vision_data(data)
 
     _type = data.get("_type", "reifen")
     ctx.user_data["item_type"] = _type
@@ -978,7 +1023,7 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str) -> 
         add_photo(tire_id, "quick", photo_url, index=0)
 
         saved_id    = tire_id
-        description = md_escape(
+        description = (
             f"Диск {felge.get('modell') or ''} | "
             f"PCD {felge.get('pcd') or '?'} | "
             f"ET{felge.get('et') or '?'} | "
@@ -1034,7 +1079,7 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str) -> 
         photo_url, _cid = upload_quick_photo(photo_b, saved_id)
         add_photo(saved_id, "quick", photo_url, index=0)
 
-        description = md_escape(
+        description = (
             f"{vision.get('marke', '')} {vision.get('modell', '')} "
             f"{vision.get('grosse', '')} + "
             f"Диск PCD {felge.get('pcd') or '?'} "
@@ -1050,7 +1095,7 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str) -> 
         photo_url, _cid = upload_quick_photo(photo_b, saved_id)
         add_photo(saved_id, "quick", photo_url, index=0)
 
-        description = md_escape(
+        description = (
             f"{vision.get('marke', '')} {vision.get('modell', '')} {vision.get('grosse', '')}"
         ).strip()
         type_emoji = "🏎"
@@ -1511,9 +1556,11 @@ def main() -> None:
         states={
             ADD_PHOTO: [
                 MessageHandler(filters.PHOTO, add_got_photo),
+                MessageHandler(filters.Document.IMAGE, add_got_photo),
             ],
             ADD_PHOTO_WAIT: [
                 MessageHandler(filters.PHOTO, add_more_photo),
+                MessageHandler(filters.Document.IMAGE, add_more_photo),
                 CallbackQueryHandler(analyze_now_callback,  pattern="^analyze_now$"),
                 CallbackQueryHandler(analyze_more_callback, pattern="^analyze_more$"),
             ],
