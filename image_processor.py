@@ -1,10 +1,13 @@
 """
 image_processor.py
 ──────────────────
-Обробка фото перед завантаженням на Cloudinary.
-- Ресайз до 1600x1200 (зберігає пропорції)
-- Конвертація в JPEG
-- Налаштування якості
+Обробка фото перед завантаженням на Cloudinary / передачею у Vision.
+
+Три окремих сценарії:
+  1. add_tire → Vision:      контраст підвищений, тільки в пам'яті, НЕ в Cloudinary
+  2. add_tire → Cloudinary:  оригінал, тільки HEIC→JPEG + resize до 1600×1200
+  3. addphoto / importphoto: файл без змін (тільки HEIC→JPEG якщо потрібно)
+  4. post (генерація):       перевіряє URL, конвертує HEIC→JPEG, повертає байти
 
 Залежності:
     pip install pillow pillow-heif
@@ -13,10 +16,8 @@ from __future__ import annotations
 
 import io
 import logging
-from PIL import Image
+from PIL import Image, ImageEnhance, ImageOps
 
-# Реєструє декодер HEIC/HEIF у Pillow — потрібно викликати один раз при імпорті.
-# Без цього Pillow не вміє читати .HEIC файли (помилка "cannot identify image file").
 try:
     from pillow_heif import register_heif_opener
     register_heif_opener()
@@ -28,89 +29,209 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
-# Максимальний розмір для Kleinanzeigen (рекомендований)
-MAX_WIDTH  = 1600
-MAX_HEIGHT = 1200
-JPEG_QUALITY = 88  # 85-92 — оптимальний баланс якість/розмір
+MAX_WIDTH    = 1600
+MAX_HEIGHT   = 1200
+JPEG_QUALITY = 88   # 85–92 — оптимальний баланс якість/розмір
+
+# Підсилення для Vision (не впливає на те, що іде в Cloudinary)
+VISION_CONTRAST    = 1.4   # 1.0 = без змін, 1.4 = +40% контраст
+VISION_SHARPNESS   = 1.3   # трохи різкіше — щоб DOT / маркування читались
+VISION_BRIGHTNESS  = 1.05  # мінімальне освітлення для темних гаражних фото
 
 
-def process_photo(photo_bytes: bytes) -> bytes:
+# ── Внутрішній хелпер ─────────────────────────────────────────────────────────
+
+def _to_rgb(img: Image.Image) -> Image.Image:
+    """Конвертує будь-який режим у RGB (підтримка PNG/HEIC з прозорістю)."""
+    if img.mode in ("RGBA", "LA", "P"):
+        background = Image.new("RGB", img.size, (255, 255, 255))
+        if img.mode == "P":
+            img = img.convert("RGBA")
+        mask = img.split()[-1] if img.mode in ("RGBA", "LA") else None
+        background.paste(img, mask=mask)
+        return background
+    if img.mode != "RGB":
+        return img.convert("RGB")
+    return img
+
+
+def _open(photo_bytes: bytes) -> Image.Image:
+    """Відкриває зображення і виправляє орієнтацію по EXIF (важливо для айфона)."""
+    img = Image.open(io.BytesIO(photo_bytes))
+    img = ImageOps.exif_transpose(img)   # авто-поворот — айфон часто зберігає "на боці"
+    return img
+
+
+def _to_jpeg(img: Image.Image, quality: int = JPEG_QUALITY) -> bytes:
+    """Зберігає Image у JPEG-байти."""
+    output = io.BytesIO()
+    img.save(output, format="JPEG", quality=quality, optimize=True)
+    output.seek(0)
+    return output.read()
+
+
+# ── 1. Для Vision: підвищений контраст, тільки в пам'яті ─────────────────────
+
+def prepare_for_vision(photo_bytes: bytes) -> bytes:
     """
-    Приймає сирі байти фото, повертає оброблені байти JPEG.
+    Повертає JPEG-байти з підвищеним контрастом для Gemini Vision.
+    НЕ використовувати для Cloudinary.
 
     Що робить:
-      - Конвертує RGBA/P → RGB (підтримка PNG з прозорістю)
-      - Змінює розмір до MAX_WIDTH x MAX_HEIGHT (зберігає пропорції)
-      - Зберігає як JPEG з якістю JPEG_QUALITY
+      - exif_transpose (авто-поворот)
+      - контраст +40%, різкість +30%, яскравість +5%
+      - resize до 1600×1200 (Vision не потребує більшого)
+      - JPEG 88
     """
     try:
-        img = Image.open(io.BytesIO(photo_bytes))
+        img = _open(photo_bytes)
+        img = _to_rgb(img)
 
-        # Конвертуємо в RGB якщо потрібно (PNG, HEIC можуть бути RGBA або P)
-        if img.mode in ("RGBA", "P", "LA"):
-            background = Image.new("RGB", img.size, (255, 255, 255))
-            if img.mode == "P":
-                img = img.convert("RGBA")
-            background.paste(img, mask=img.split()[-1] if img.mode in ("RGBA", "LA") else None)
-            img = background
-        elif img.mode != "RGB":
-            img = img.convert("RGB")
-
-        original_size = img.size
-
-        # Ресайз тільки якщо фото більше за максимум
+        # Resize для Vision (швидше аналізується, не потрібен оригінальний розмір)
         if img.width > MAX_WIDTH or img.height > MAX_HEIGHT:
             img.thumbnail((MAX_WIDTH, MAX_HEIGHT), Image.LANCZOS)
-            logger.info(f"Resized: {original_size} → {img.size}")
-        else:
-            logger.info(f"No resize needed: {original_size}")
 
-        # Зберігаємо в буфер
-        output = io.BytesIO()
-        img.save(output, format="JPEG", quality=JPEG_QUALITY, optimize=True)
-        output.seek(0)
+        # Підсилення
+        img = ImageEnhance.Contrast(img).enhance(VISION_CONTRAST)
+        img = ImageEnhance.Sharpness(img).enhance(VISION_SHARPNESS)
+        img = ImageEnhance.Brightness(img).enhance(VISION_BRIGHTNESS)
 
-        result = output.read()
+        result = _to_jpeg(img)
         logger.info(
-            f"Processed photo: {len(photo_bytes)//1024}KB → {len(result)//1024}KB"
+            f"prepare_for_vision: {len(photo_bytes)//1024}KB → {len(result)//1024}KB"
         )
         return result
 
     except Exception as e:
-        logger.error(f"image_processor error: {e}")
-        # Якщо щось пішло не так — повертаємо оригінал
+        logger.error(f"prepare_for_vision error: {e}")
+        return photo_bytes   # fallback — оригінал краще ніж нічого
+
+
+# ── 2. Для Cloudinary (add_tire): оригінал, resize, без підсилення ────────────
+
+def prepare_for_cloudinary(photo_bytes: bytes) -> bytes:
+    """
+    Готує фото для збереження в Cloudinary після add_tire.
+
+    Що робить:
+      - exif_transpose
+      - HEIC/PNG → RGB
+      - resize до 1600×1200 (зберігає пропорції, без кропу)
+      - JPEG 88
+      НЕ змінює контраст/яскравість.
+    """
+    try:
+        img = _open(photo_bytes)
+        img = _to_rgb(img)
+
+        original_size = img.size
+        if img.width > MAX_WIDTH or img.height > MAX_HEIGHT:
+            img.thumbnail((MAX_WIDTH, MAX_HEIGHT), Image.LANCZOS)
+            logger.info(f"prepare_for_cloudinary resize: {original_size} → {img.size}")
+
+        result = _to_jpeg(img)
+        logger.info(
+            f"prepare_for_cloudinary: {len(photo_bytes)//1024}KB → {len(result)//1024}KB"
+        )
+        return result
+
+    except Exception as e:
+        logger.error(f"prepare_for_cloudinary error: {e}")
         return photo_bytes
 
 
-def process_photos(photos: list[bytes]) -> list[bytes]:
-    """Обробляє список фото. Зручно для gallery_photo."""
-    return [process_photo(p) for p in photos]
+# ── 3. Для addphoto / importphoto: тільки HEIC→JPEG, без змін ────────────────
 
-
-def process_photo_from_url(url: str) -> bytes | None:
+def prepare_for_gallery(photo_bytes: bytes) -> bytes:
     """
-    Завантажує фото за URL і обробляє його.
-    Повертає оброблені байти JPEG або None у разі помилки.
+    Мінімальна обробка для фото, що додаються вручну (/addphoto, /importphoto).
+
+    Що робить:
+      - exif_transpose (авто-поворот)
+      - HEIC → JPEG (якщо потрібно)
+      - якщо вже JPEG/PNG — повертає без змін
+      Розмір, контраст, різкість НЕ змінюються.
+    """
+    try:
+        img = _open(photo_bytes)
+
+        # Якщо вже JPEG і не HEIC — повертаємо оригінал (тільки exif-поворот)
+        fmt = getattr(img, "format", None)
+        if fmt == "JPEG":
+            # Вже JPEG — зберегти з тим самим вмістом але виправленою орієнтацією
+            img = _to_rgb(img)
+            return _to_jpeg(img, quality=95)   # висока якість — без ресайзу
+
+        # HEIC, PNG або інше — конвертуємо в JPEG без resize
+        img = _to_rgb(img)
+        result = _to_jpeg(img, quality=95)
+        logger.info(
+            f"prepare_for_gallery ({fmt}→JPEG): "
+            f"{len(photo_bytes)//1024}KB → {len(result)//1024}KB"
+        )
+        return result
+
+    except Exception as e:
+        logger.error(f"prepare_for_gallery error: {e}")
+        return photo_bytes
+
+
+# ── 4. Для генерації посту: перевірити URL / байти → JPEG ────────────────────
+
+def prepare_for_post(photo_bytes: bytes) -> bytes:
+    """
+    Готує фото для вставки в пост Kleinanzeigen.
+    Якщо вже JPEG — повертає без змін.
+    Якщо HEIC/PNG — конвертує в JPEG.
+    Розмір не змінює (Cloudinary вже зберіг у правильному розмірі).
+    """
+    return prepare_for_gallery(photo_bytes)
+
+
+def prepare_for_post_from_url(url: str) -> bytes | None:
+    """
+    Завантажує фото за URL (з Cloudinary) і конвертує якщо потрібно.
+    Повертає JPEG-байти або None у разі помилки.
     """
     import urllib.request
     try:
         with urllib.request.urlopen(url, timeout=15) as response:
             photo_bytes = response.read()
-        return process_photo(photo_bytes)
+        return prepare_for_post(photo_bytes)
+    except Exception as e:
+        logger.error(f"prepare_for_post_from_url error ({url}): {e}")
+        return None
+
+
+# ── Зворотна сумісність з bot.py ─────────────────────────────────────────────
+# Старі виклики process_photo / process_photo_bytes / process_photo_from_url
+# продовжують працювати — маппляться на prepare_for_cloudinary.
+
+def process_photo(photo_bytes: bytes) -> bytes:
+    """Зворотна сумісність. Використовуй prepare_for_cloudinary() у новому коді."""
+    return prepare_for_cloudinary(photo_bytes)
+
+
+def process_photos(photos: list[bytes]) -> list[bytes]:
+    return [prepare_for_cloudinary(p) for p in photos]
+
+
+def process_photo_from_url(url: str) -> bytes | None:
+    import urllib.request
+    try:
+        with urllib.request.urlopen(url, timeout=15) as response:
+            return prepare_for_cloudinary(response.read())
     except Exception as e:
         logger.error(f"process_photo_from_url error ({url}): {e}")
         return None
 
 
 def process_photo_bytes(photo_bytes: bytes) -> io.BytesIO | None:
-    """
-    Аліас для сумісності з bot.py.
-    Повертає io.BytesIO щоб reply_document міг одразу передати файл.
-    """
+    """Зворотна сумісність — повертає BytesIO для reply_document."""
     try:
-        result = process_photo(photo_bytes)
+        result = prepare_for_cloudinary(photo_bytes)
         buf = io.BytesIO(result)
-        buf.name = "photo.jpg"  # деякі клієнти перевіряють .name
+        buf.name = "photo.jpg"
         return buf
     except Exception as e:
         logger.error(f"process_photo_bytes error: {e}")

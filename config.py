@@ -32,7 +32,7 @@ GEMINI_API_KEY    = os.environ["GEMINI_API_KEY"]
 ANTHROPIC_API_KEY = os.environ["ANTHROPIC_API_KEY"]
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# Аркуш «Tires» (БЕЗ індексів Belastung/Geschw та БЕЗ Montage)
+# Аркуш «Tires»
 # ═══════════════════════════════════════════════════════════════════════════════
 SHEET_NAME       = "Tires"
 
@@ -54,6 +54,8 @@ COL_CLIENT       = 16  # P  — Client (твоє колишнє Coment_2)
 COL_VERKAUF_DAT  = 17  # Q  — Verkaufsdatum
 COL_EINKAUF_DAT  = 18  # R  — Einkaufsdatum
 COL_PHOTO        = 19  # S  — Photo_Folder
+COL_BELASTUNG    = 20  # T  — Belastungsindex (Lastindex)
+COL_GESCHW       = 21  # U  — Geschwindigkeitsindex
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Аркуш «Photos»
@@ -74,18 +76,24 @@ PCOL_INDEX         = 8   # H
 # ═══════════════════════════════════════════════════════════════════════════════
 FELGEN_SHEET_NAME  = "Диски"
 
-FCOL_ID            = 2   # B  — ID тепер починається строго з B
-FCOL_MARKE         = 3   # C  — Reifen (Бренд диска)
-FCOL_MODELL        = 4   # D  — Modell
-FCOL_SET           = 5   # E  — Set
-FCOL_EINKAUF_PR    = 6   # F  — Einkaufspreis
-FCOL_GROSSE        = 7   # G  — Größe
-FCOL_PCD           = 8   # H  — PCD
-FCOL_ET            = 9   # I  — ET
-FCOL_ZOLL          = 10  # J  — Zoll
-FCOL_DIA           = 11  # K  — DIA
-FCOL_LOECHER       = 12  # L  — Löcher
-FCOL_KOMMENTAR     = 13  # M  — Comentare
-FCOL_CLIENT        = 14  # N  — Client
-FCOL_VERKAUF_DAT   = 15  # O  — Verkaufsdatum
-FCOL_PHOTO_FOLDER  = 16  # P  — Photo_Folder
+FCOL_STATUS        = 2   # B  — Status
+FCOL_ID            = 3   # C  — ID
+FCOL_MARKE         = 4   # D  — Reifen (Бренд диска)
+FCOL_MODELL        = 5   # E  — Modell
+FCOL_SET           = 6   # F  — Set
+FCOL_EINKAUF_PR    = 7   # G  — Einkaufspreis
+FCOL_VERKAUF_PR    = 8   # H  — Preis (продаж)
+FCOL_GROSSE        = 9   # I  — Größe
+FCOL_PCD           = 10  # J  — PCD
+FCOL_ET            = 11  # K  — ET
+FCOL_ZOLL          = 12  # L  — Zoll
+FCOL_DIA           = 13  # M  — DIA
+FCOL_LOECHER       = 14  # N  — Löcher
+FCOL_EINKAUF_DAT   = 15  # O  — Einkaufsdatum
+FCOL_CLIENT        = 16  # P  — Client
+FCOL_VERKAUF_DAT   = 17  # Q  — Verkaufsdatum
+FCOL_PHOTO_FOLDER  = 18  # R  — Photo_Folder
+
+# Окремої колонки під коментар у листі "Диски" немає (на відміну від Tires).
+# FCOL_KOMMENTAR навмисно прибрано — раніше він помилково вказував на M (DIA)
+# і затирав реальні дані диска при кожному додаванні через бота.

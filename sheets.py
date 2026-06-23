@@ -2,6 +2,7 @@ from __future__ import annotations
 import logging
 import re
 import gspread
+from typing import Optional
 from google.oauth2.service_account import Credentials
 from config import (
     GOOGLE_SHEETS_ID, GOOGLE_CREDENTIALS_FILE, SHEET_NAME, FELGEN_SHEET_NAME,
@@ -9,9 +10,11 @@ from config import (
     COL_DOT, COL_SAISON, COL_SET, COL_DURCHSCHNITT,
     COL_FELGEN, COL_COMMENT, COL_EINKAUF_PR, COL_PREIS, COL_CLIENT,
     COL_VERKAUF_DAT, COL_EINKAUF_DAT, COL_PHOTO,
-    FCOL_ID, FCOL_MARKE, FCOL_MODELL, FCOL_SET, FCOL_EINKAUF_PR,
+    COL_BELASTUNG, COL_GESCHW,
+    FCOL_STATUS, FCOL_ID, FCOL_MARKE, FCOL_MODELL, FCOL_SET,
+    FCOL_EINKAUF_PR, FCOL_VERKAUF_PR,
     FCOL_GROSSE, FCOL_PCD, FCOL_ET, FCOL_ZOLL, FCOL_DIA, FCOL_LOECHER,
-    FCOL_KOMMENTAR, FCOL_CLIENT, FCOL_VERKAUF_DAT, FCOL_PHOTO_FOLDER,
+    FCOL_CLIENT, FCOL_VERKAUF_DAT, FCOL_EINKAUF_DAT, FCOL_PHOTO_FOLDER,
 )
 
 logger = logging.getLogger(__name__)
@@ -98,12 +101,6 @@ def _normalize_row(row: dict) -> dict:
     """
     Перетворює сирий рядок із таблиці (ключі = заголовки Google Sheets)
     на внутрішній формат бота.
-
-    grosse    → тільки розмір: "195/60"
-    felgentyp → тип обода:    "R15C"
-
-    Зворотна сумісність: якщо kolonka Felgentyp порожня, але Größe містить
-    повний рядок ("195/60 R15C") — автоматично розбиває через split_grosse().
     """
     def pick(*keys: str) -> str:
         for k in keys:
@@ -145,11 +142,9 @@ def get_next_id(sheet: gspread.Worksheet) -> str:
     Перевіряє ID одночасно в поточному листі (Tires) і в листі 'Диски',
     щоб уникнути дублікатів між таблицями.
     """
-    # ID з поточного листа (Tires)
     tires_ids = sheet.col_values(COL_ID)[1:]
     numeric = [int(i) for i in tires_ids if i.strip().isdigit()]
 
-    # ID з листа Диски
     try:
         felgen_sheet = sheet.spreadsheet.worksheet(FELGEN_SHEET_NAME)
         felgen_ids = felgen_sheet.col_values(FCOL_ID)[1:]
@@ -163,10 +158,6 @@ def get_next_id(sheet: gspread.Worksheet) -> str:
 
 # ── Запис ─────────────────────────────────────────────────────────────────────
 
-# Колонки аркуша «Диски» беремо напряму з config.py (FCOL_*), щоб не
-# розходитись із реальною структурою таблиці при майбутніх змінах колонок.
-
-
 def _is_komplett(vision_data: dict) -> bool:
     """True якщо vision_data містить дані диска → це комплект шина+диск."""
     return any(vision_data.get(k) for k in ("pcd", "et", "zoll", "dia", "felgen_marke", "felgen_grosse"))
@@ -179,26 +170,13 @@ def add_felgen(
     felgen_id: str,
     comment: str = "",
 ) -> None:
-    """
-    Додає рядок у лист «Диски».
-
-    Очікувані ключі felgen_data (всі необов'язкові):
-        pcd, et, zoll, dia, loecher,
-        felgen_marke, felgen_modell, felgen_grosse
-
-    Примітка: price тут записується в Einkaufspreis (закупка), бо в новій
-    схемі «Диски» немає окремої колонки продажної ціни — лист «Диски»
-    відстежує лише закупку/наявність. Продажна ціна ведеться на рівні Tires.
-    """
+    """Додає рядок у лист «Диски»."""
     try:
         client = _get_client()
         sheet  = client.open_by_key(GOOGLE_SHEETS_ID).worksheet(FELGEN_SHEET_NAME)
 
-        # Визначаємо номер наступного рядку по колонці ID (тепер B)
         next_row = len(sheet.col_values(FCOL_ID)) + 1
 
-        # Мапа колонка → значення. Не залежить від суміжності колонок —
-        # кожне поле пишеться явно в свою позицію з config.py.
         values_by_col = {
             FCOL_ID:         felgen_id,
             FCOL_MARKE:      felgen_data.get("felgen_marke")  or "",
@@ -211,7 +189,6 @@ def add_felgen(
             FCOL_ZOLL:       felgen_data.get("zoll")          or "",
             FCOL_DIA:        felgen_data.get("dia")           or "",
             FCOL_LOECHER:    felgen_data.get("loecher")       or "",
-            FCOL_KOMMENTAR:  comment,
         }
 
         min_col, max_col = min(values_by_col), max(values_by_col)
@@ -230,15 +207,7 @@ def add_felgen(
 
 
 def add_tire(vision_data: dict, price: str, set_count: str, tire_id: str | None = None) -> str:
-    """
-    Додає новий рядок в таблицю Tires починаючи з колонки C.
-    A і B (Status dropdown) не чіпаємо — статус виставляється вручну.
-
-    vision_data може містити:
-      "grosse"    — тільки розмір ("195/60") або повний рядок ("195/60 R15C")
-      "felgentyp" — тип обода ("R15C") — якщо вже розбито Gemini
-    Якщо felgentyp відсутній — автоматично розбиває grosse через split_grosse().
-    """
+    """Додає новий рядок в таблицю Tires починаючи з колонки C."""
     sheet = _get_sheet()
     if tire_id is None:
         tire_id = get_next_id(sheet)
@@ -249,12 +218,8 @@ def add_tire(vision_data: dict, price: str, set_count: str, tire_id: str | None 
     if raw_grosse and not raw_felgtyp:
         raw_grosse, raw_felgtyp = split_grosse(raw_grosse)
 
-    # Визначаємо номер наступного рядку по колонці ID
     next_row = len(sheet.col_values(COL_ID)) + 1
 
-    # Мапа колонка → значення. Кожне поле пишеться явно у свою позицію
-    # з config.py, тож порядок колонок у таблиці можна змінювати без
-    # переписування цього коду — достатньо оновити COL_* в config.py.
     values_by_col = {
         COL_ID:           tire_id,
         COL_MARKE:        vision_data.get("marke")     or "",
@@ -265,9 +230,9 @@ def add_tire(vision_data: dict, price: str, set_count: str, tire_id: str | None 
         COL_SAISON:       vision_data.get("saison")    or "",
         COL_SET:          set_count,
         COL_DURCHSCHNITT: vision_data.get("profil_mm") or "",
-        COL_FELGEN:       "",  # заповнюється окремо для komplett (прив'язка до 'Диски')
+        COL_FELGEN:       "",
         COL_COMMENT:      vision_data.get("zustand")   or "",
-        COL_EINKAUF_PR:   "",  # закупка заповнюється вручну/окремим флоу
+        COL_EINKAUF_PR:   "",
         COL_PREIS:        f"{price},00€" if price else "",
         COL_CLIENT:       "",
     }
@@ -284,7 +249,6 @@ def add_tire(vision_data: dict, price: str, set_count: str, tire_id: str | None 
     )
     logger.info(f"Added tire {tire_id} row {next_row} | grosse={raw_grosse!r} felgentyp={raw_felgtyp!r}")
 
-    # ── Якщо комплект — зберігаємо диск у «Диски» з тим самим ID ──────────────
     if _is_komplett(vision_data):
         logger.info(f"Komplett detected for {tire_id} — saving felgen to 'Диски'")
         add_felgen(
@@ -300,56 +264,97 @@ def add_tire(vision_data: dict, price: str, set_count: str, tire_id: str | None 
 
 # ── Читання ───────────────────────────────────────────────────────────────────
 
-def get_tire_by_id(tire_id: str) -> dict | None:
-    """Повертає нормалізований dict по ID або None. Шукає і '0039' і '39'."""
+def get_tire_by_id(tire_id: str) -> Optional[dict]:
+    """
+    Повертає нормалізований dict по ID або None.
+    Шукає в Tires та Диски, за потреби об'єднує дані для комплектів.
+    Сумісно з Python 3.9.
+    """
+    tire_data = None
+    felgen_data = None
+
+    # 1. Шукаємо в таблиці Tires
     try:
         sheet = _get_sheet()
         numeric = tire_id.lstrip("0") or "0"
         cell = sheet.find(tire_id, in_column=COL_ID) or sheet.find(numeric, in_column=COL_ID)
-        if not cell:
-            return None
-        row_vals = sheet.row_values(cell.row)
+        if cell:
+            row_vals = sheet.row_values(cell.row)
 
-        def g(col: int) -> str:
-            idx = col - 1
-            return row_vals[idx] if idx < len(row_vals) else ""
+            def g(col: int) -> str:
+                idx = col - 1
+                return row_vals[idx] if idx < len(row_vals) else ""
 
-        raw_grosse  = g(COL_GROSSE)
-        raw_felgtyp = g(COL_FELGENTYP)
+            raw_grosse  = g(COL_GROSSE)
+            raw_felgtyp = g(COL_FELGENTYP)
 
-        # Зворотна сумісність зі старими рядками без колонки Felgentyp
-        if raw_grosse and not raw_felgtyp:
-            raw_grosse, raw_felgtyp = split_grosse(raw_grosse)
+            if raw_grosse and not raw_felgtyp:
+                raw_grosse, raw_felgtyp = split_grosse(raw_grosse)
 
-        return {
-            "id":            g(COL_ID),
-            "status":        g(COL_STATUS),
-            "marke":         g(COL_MARKE),
-            "modell":        g(COL_MODELL),
-            "grosse":        raw_grosse,
-            "felgentyp":     raw_felgtyp,
-            "dot":           g(COL_DOT),
-            "saison":        g(COL_SAISON),
-            "set":           g(COL_SET),
-            "profil_mm":     g(COL_DURCHSCHNITT),
-            "felgen":        g(COL_FELGEN),
-            "comment":       g(COL_COMMENT),
-            "einkaufspreis": g(COL_EINKAUF_PR),
-            "preis":         g(COL_PREIS),
-            "client":        g(COL_CLIENT),
-            "verkaufsdatum": g(COL_VERKAUF_DAT),
-            "einkaufsdatum": g(COL_EINKAUF_DAT),
-        }
+            tire_data = {
+                "id":            g(COL_ID),
+                "status":        g(COL_STATUS),
+                "marke":         g(COL_MARKE),
+                "modell":        g(COL_MODELL),
+                "grosse":        raw_grosse,
+                "felgentyp":     raw_felgtyp,
+                "dot":           g(COL_DOT),
+                "saison":        g(COL_SAISON),
+                "set":           g(COL_SET),
+                "profil_mm":     g(COL_DURCHSCHNITT),
+                "felgen":        g(COL_FELGEN),
+                "comment":       g(COL_COMMENT),
+                "einkaufspreis": g(COL_EINKAUF_PR),
+                "preis":         g(COL_PREIS),
+                "client":        g(COL_CLIENT),
+                "verkaufsdatum": g(COL_VERKAUF_DAT),
+                "einkaufsdatum": g(COL_EINKAUF_DAT),
+                "belastung":     g(COL_BELASTUNG),
+                "geschw":        g(COL_GESCHW),
+            }
     except Exception as e:
-        logger.error(f"get_tire_by_id error: {e}")
+        logger.error(f"get_tire_by_id (Tires search) error: {e}")
+
+    # 2. Шукаємо в таблиці Диски (через існуючу функцію)
+    try:
+        felgen_data = get_felgen_by_id(tire_id)
+    except Exception as e:
+        logger.error(f"get_tire_by_id (Felgen search) error: {e}")
+
+    # 3. Логіка об'єднання результатів
+    if not tire_data and not felgen_data:
         return None
+
+    if tire_data and not felgen_data:
+        return tire_data
+
+    if felgen_data and not tire_data:
+        # Чистий диск із листа Диски
+        felgen_data["felgen_marke"] = felgen_data.get("marke")
+        felgen_data["felgen_modell"] = felgen_data.get("modell")
+        felgen_data["hat_felgen"] = True
+        return felgen_data
+
+    if tire_data and felgen_data:
+        # Комплект — об'єднуємо характеристики
+        combined = tire_data.copy()
+        combined["felgen_marke"]  = felgen_data.get("marke")
+        combined["felgen_modell"] = felgen_data.get("modell")
+        combined["pcd"]           = felgen_data.get("pcd")
+        combined["et"]            = felgen_data.get("et")
+        combined["zoll"]          = felgen_data.get("zoll")
+        combined["dia"]           = felgen_data.get("dia")
+        combined["loecher"]       = felgen_data.get("loecher")
+        combined["hat_felgen"]    = True
+        
+        if not combined.get("preis") and felgen_data.get("preis"):
+            combined["preis"] = felgen_data.get("preis")
+            
+        return combined
 
 
 def search_tires(query: str) -> list[dict]:
-    """
-    Пошук шин за маркою, моделлю, розміром, типом обода або ID.
-    Повертає нормалізовані dict.
-    """
+    """Пошук шин за маркою, моделлю, розміром, типом обода або ID."""
     try:
         sheet = _get_sheet()
         all_rows = _safe_get_all_rows(sheet)
@@ -383,6 +388,45 @@ def get_recent_tires(limit: int = 10) -> list[dict]:
 
 
 # ── Диски ─────────────────────────────────────────────────────────────────────
+
+def get_felgen_by_id(felgen_id: str) -> Optional[dict]:
+    """Повертає dict диска з листа 'Диски' по ID або None."""
+    try:
+        client = _get_client()
+        sheet  = client.open_by_key(GOOGLE_SHEETS_ID).worksheet(FELGEN_SHEET_NAME)
+        numeric = felgen_id.lstrip("0") or "0"
+        cell = sheet.find(felgen_id, in_column=FCOL_ID) or sheet.find(numeric, in_column=FCOL_ID)
+        if not cell:
+            return None
+        row_vals = sheet.row_values(cell.row)
+
+        def g(col: int) -> str:
+            idx = col - 1
+            return row_vals[idx] if idx < len(row_vals) else ""
+
+        return {
+            "id":            g(FCOL_ID),
+            "status":        g(FCOL_STATUS),
+            "marke":         g(FCOL_MARKE),
+            "modell":        g(FCOL_MODELL),
+            "grosse":        g(FCOL_GROSSE),
+            "pcd":           g(FCOL_PCD),
+            "et":            g(FCOL_ET),
+            "zoll":          g(FCOL_ZOLL),
+            "dia":           g(FCOL_DIA),
+            "loecher":       g(FCOL_LOECHER),
+            "set":           g(FCOL_SET),
+            "einkaufspreis": g(FCOL_EINKAUF_PR),
+            "preis":         g(FCOL_VERKAUF_PR),
+            "client":        g(FCOL_CLIENT),
+            "verkaufsdatum": g(FCOL_VERKAUF_DAT),
+            "einkaufsdatum": g(FCOL_EINKAUF_DAT),
+            "item_type":     "felgen",
+        }
+    except Exception as e:
+        logger.error(f"get_felgen_by_id error: {e}")
+        return None
+
 
 def get_felgen_stock() -> list[dict]:
     """Читає лист 'Диски' і повертає список дисків зі складу."""

@@ -18,6 +18,8 @@ wheel_database.py
   Porsche — 911, Cayenne, Macan, Panamera
   Nissan  — Qashqai, X-Trail, Juke
   Subaru  — Impreza, Forester, Outback
+  Peugeot — 206, 207, 208, 307, 308 I, 2008 I, Partner
+  Citroën — C3, C4 I/II, Berlingo, DS3, Xsara Picasso
 
 Перевірка:
   ✅  pcd збігається + ET у діапазоні + DIA <= dia кузова + Zoll у списку
@@ -27,6 +29,8 @@ wheel_database.py
 
 from __future__ import annotations
 from dataclasses import dataclass, field
+
+from rapidfuzz import fuzz, process
 
 
 @dataclass
@@ -962,6 +966,70 @@ VAG_DB: list[WheelSpec] = [
               zoll=[16, 17, 18, 19],
               notes="DIA 56.1; Stock ET55 R16; XT R18 ET48"),
 
+    # ══ PEUGEOT ═══════════════════════════════════════════════════════════════
+
+    WheelSpec("Peugeot 206 (2) 1998–2012",
+              pcd="4x108", et_min=25, et_max=34, dia=65.1,
+              zoll=[14, 15, 16, 17],
+              notes="Stock ET34 R14, ET28 R15; GTi/RC R16/R17 ET28 OK"),
+
+    WheelSpec("Peugeot 207 (W) 2006–2015",
+              pcd="4x108", et_min=23, et_max=30, dia=65.1,
+              zoll=[15, 16, 17],
+              notes="Stock ET27 R15, ET26 R16; RC R17 ET26 OK"),
+
+    WheelSpec("Peugeot 208 (CA/CC/UB) 2012+",
+              pcd="4x108", et_min=23, et_max=32, dia=65.1,
+              zoll=[15, 16, 17, 18],
+              notes="Stock ET25 R15/R16; GTI R17 ET25; R18 ET32 OK"),
+
+    WheelSpec("Peugeot 307 (3) 2001–2008",
+              pcd="4x108", et_min=25, et_max=31, dia=65.1,
+              zoll=[15, 16, 17],
+              notes="Stock ET31 R15; ET27 R16; R17 ET25–31 OK"),
+
+    WheelSpec("Peugeot 308 I (4) 2007–2013",
+              pcd="4x108", et_min=25, et_max=32, dia=65.1,
+              zoll=[15, 16, 17, 18],
+              notes="Stock ET32 R15, ET27 R16; II/III покоління перейшли на 5x108!"),
+
+    WheelSpec("Peugeot Partner I/II 1996–2018",
+              pcd="4x108", et_min=23, et_max=30, dia=65.1,
+              zoll=[14, 15, 16],
+              notes="Stock ET30 R14; Partner Tepee II stock ET27 R15/R16"),
+
+    WheelSpec("Peugeot 2008 I (CU) 2013–2019",
+              pcd="4x108", et_min=20, et_max=30, dia=65.1,
+              zoll=[15, 16, 17],
+              notes="Stock ET25 R16, ET20 R17; II покоління перейшло на 4x108 DIA 65.1 ET32"),
+
+    # ══ CITROËN ═══════════════════════════════════════════════════════════════
+
+    WheelSpec("Citroën C3 I/II/III 2002+",
+              pcd="4x108", et_min=20, et_max=30, dia=65.1,
+              zoll=[15, 16, 17],
+              notes="Stock ET27 R15, ET23 R16; Picasso ET23–25 OK"),
+
+    WheelSpec("Citroën C4 I/II 2004–2018",
+              pcd="4x108", et_min=25, et_max=32, dia=65.1,
+              zoll=[15, 16, 17, 18],
+              notes="Stock ET27 R15, ET32 R16; Loeb/VTS R17/R18 ET26 OK; III ген на 5x108"),
+
+    WheelSpec("Citroën Berlingo I/II 1996–2018",
+              pcd="4x108", et_min=23, et_max=30, dia=65.1,
+              zoll=[14, 15, 16],
+              notes="Параметри повністю ідентичні до Peugeot Partner; III ген на 5x108"),
+
+    WheelSpec("Citroën DS3 (S) 2009–2019",
+              pcd="4x108", et_min=23, et_max=30, dia=65.1,
+              zoll=[15, 16, 17, 18],
+              notes="Stock ET27 R16, ET25 R17"),
+
+    WheelSpec("Citroën Xsara Picasso (C) 1999–2010",
+              pcd="4x108", et_min=15, et_max=25, dia=65.1,
+              zoll=[15, 16],
+              notes="Stock ET18 R15 — виліт трохи менший, ET27 може сісти заглибоко"),
+
 ]
 
 
@@ -991,11 +1059,14 @@ def check_fitment(
     """
     results: list[FitResult] = []
 
+    # Нормалізуємо pcd — щоб "5X112" / "5x112" / "5×112" збігались
+    pcd = pcd.strip().lower()
+
     for spec in ALL_DB:
         issues:   list[str] = []
         warnings: list[str] = []
 
-        if spec.pcd != pcd:
+        if spec.pcd.lower() != pcd:
             results.append(FitResult(spec, "❌", [f"PCD {pcd} ≠ {spec.pcd}"]))
             continue
 
@@ -1074,10 +1145,15 @@ def format_fitment_report(
 
 import re as _re2
 
-def search_by_car(query: str) -> list[WheelSpec]:
+def search_by_car(query: str) -> tuple[list[WheelSpec], bool]:
     """
     Шукає авто в ALL_DB за назвою (нечутливо до регістру, частковий збіг).
-    Повертає список WheelSpec що відповідають запиту.
+    Повертає (список WheelSpec, is_exact):
+      - is_exact=True  — знайдено звичайним точним пошуком (всі слова —
+                          підрядки назви моделі), як і раніше.
+      - is_exact=False — точних збігів не було, це результат нечіткого
+                          пошуку (rapidfuzz) на випадок одруку
+                          ("octavja" → Octavia, "bmv 3 series" → BMW 3er).
 
     Приклади запитів:
       "BMW 3er E46"   → точний збіг по моделі
@@ -1113,20 +1189,30 @@ def search_by_car(query: str) -> list[WheelSpec]:
         q = _re2.sub(pattern, replacement, q)
 
     found = []
+    words = [w for w in _re2.split(r"[\s/\-]+", q) if w]
     for spec in ALL_DB:
         name_lower = spec.model.lower()
         # Перевіряємо кожне слово запиту (всі мають бути присутні)
-        words = [w for w in _re2.split(r"[\s/\-]+", q) if w]
-        if all(w in name_lower for w in words):
+        if words and all(w in name_lower for w in words):
             found.append(spec)
 
-    return found
+    if found:
+        return found, True
+
+    # Точних збігів нема — пробуємо нечіткий пошук замість порожньої відповіді
+    choices = {i: spec.model.lower() for i, spec in enumerate(ALL_DB)}
+    fuzzy_raw = process.extract(q, choices, scorer=fuzz.WRatio, limit=8, score_cutoff=60)
+    fuzzy_found = [ALL_DB[key] for _matched, _score, key in fuzzy_raw]
+    return fuzzy_found, False
 
 
-def format_car_search_report(query: str, found: list[WheelSpec]) -> str:
+def format_car_search_report(query: str, found: list[WheelSpec], is_exact: bool = True) -> str:
     """
     Форматує результат реверсного пошуку по авто для Telegram (Markdown).
     Повертає параметри дисків що підходять до авто + підказку для /fitment.
+
+    is_exact=False — found прийшов із нечіткого пошуку (точних збігів не
+    було), тож звіт відкривається попередженням "можливо ви мали на увазі".
     """
     if not found:
         return (
@@ -1134,10 +1220,16 @@ def format_car_search_report(query: str, found: list[WheelSpec]) -> str:
             "Спробуй точніше, наприклад:\n"
             "`BMW 3er E46`, `Golf 7`, `Audi A4 B8`, `Octavia III`\n\n"
             "_База покриває: VW, Audi, Škoda, SEAT, BMW, Mercedes, Opel, Ford, "
-            "Toyota, Honda, Mazda, Hyundai, Kia, Renault, Volvo, Porsche, Nissan, Subaru_"
+            "Toyota, Honda, Mazda, Hyundai, Kia, Renault, Volvo, Porsche, Nissan, Subaru, "
+            "Peugeot, Citroën_"
         )
 
-    header = f"🚗 *Результати для:* `{query}`\n\n"
+    if is_exact:
+        header = f"🚗 *Результати для:* `{query}`\n\n"
+    else:
+        header = (
+            f"🤔 *Точного збігу для* `{query}` *нема, можливо ти мав на увазі:*\n\n"
+        )
     lines  = [header]
 
     for spec in found:
@@ -1239,7 +1331,11 @@ def check_fitment_by_tyre_size(grosse: str) -> list[str]:
     """
     import re
 
-    m = re.search(r"R\s*(\d{2})", grosse, re.IGNORECASE)
+    # Підтримуємо формати: "195/60 R15", "195/60R15C", "195/60-15", "195/60 15"
+    m = re.search(r"R\s*(\d{2})\b", grosse, re.IGNORECASE)
+    if not m:
+        # дефісний формат: "195/60-15" або просто число в кінці "195/60 15"
+        m = re.search(r"[-\s](\d{2})\b\s*(?:C\b)?$", grosse.strip(), re.IGNORECASE)
     if not m:
         return []
     zoll = int(m.group(1))

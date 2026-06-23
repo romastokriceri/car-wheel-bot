@@ -37,7 +37,7 @@ class Tire:
 
     @property
     def id_str(self) -> str:
-        return str(self.id).zfill(3)   # ← 3 знаки
+        return str(self.id).zfill(4)   # 4 знаки: 0054, 0001, …
 
     @property
     def dot_short(self) -> str:
@@ -117,9 +117,20 @@ class StickerConfig:
     margin_right: int = 90
 
     # QR
-    qr_x:    int = 90
-    qr_y:    int = 160
-    qr_size: int = 390
+    qr_x:        int = 90
+    qr_y:        int = 160
+    qr_size:     int = 390
+    # URL, який кодується в QR-код.
+    # cleanUrls=true у vercel.json → tire.html доступний як чистий /tire
+    # ⚠️ НЕ корінь "/" — там лежить index.html (каталог), який не вміє
+    #    читати 4-значний хеш товару і просто ігнорує його.
+    # Формат: https://wheel-ads.vercel.app/tire#0080
+    # sticker_design.py викликає  config.qr_url_for(tire)  щоб отримати рядок.
+    qr_base_url: str = "https://wheel-ads.vercel.app/tire"
+
+    def qr_url_for(self, tire: "Tire") -> str:
+        """Повертає повний URL для QR: https://wheel-ads.vercel.app/tire#0080"""
+        return f"{self.qr_base_url.rstrip('/')}#{tire.id_str}"
 
     # Рамка та лінії
     border_width: int = 8
@@ -202,11 +213,13 @@ class StickerGenerator:
 if __name__ == "__main__":
     import subprocess, platform
 
-    tire = Tire(id=39, grosse="205/55R16", dot="2021", marke="Michelin", modell="Primacy 4", preis="89,90 €")
-    gen  = StickerGenerator(StickerConfig(bot_username="MyTyreBot"))
+    cfg  = StickerConfig(bot_username="MyTyreBot")
+    tire = Tire(id=54, grosse="205/55R16", dot="2021", marke="Michelin", modell="Primacy 4", preis="89,90 €")
+    gen  = StickerGenerator(cfg)
     path = gen.save(tire, out_dir="/tmp/stickers")
     print(f"✅  #{tire.id_str}  {tire.grosse}  DOT {tire.dot_short}  →  {path}")
+    print(f"🔗  QR URL: {cfg.qr_url_for(tire)}")
 
     if platform.system() == "Darwin":    subprocess.run(["open", path])
     elif platform.system() == "Linux":   subprocess.run(["xdg-open", path])
-    elif platform.system() == "Windows": os.startfile(path) 
+    elif platform.system() == "Windows": os.startfile(path)

@@ -38,7 +38,7 @@ class StickerDesign:
 
     # ── QR ────────────────────────────────────────────────────────────────
     def _make_qr(self, tire: Tire) -> Image.Image:
-        url = f"https://t.me/{self.cfg.bot_username}?start=info_{tire.id_str}"
+        url = self.cfg.qr_url_for(tire)	
         sz  = self.cfg.qr_size
         try:
             import qrcode as qrc
