@@ -32,6 +32,9 @@ logger = logging.getLogger(__name__)
 MAX_WIDTH    = 1600
 MAX_HEIGHT   = 1200
 JPEG_QUALITY = 88   # 85–92 — оптимальний баланс якість/розмір
+KA_WIDTH     = 1600
+KA_HEIGHT    = 1200
+KA_RATIO     = KA_WIDTH / KA_HEIGHT  # 4:3 — Kleinanzeigen
 
 # Підсилення для Vision (не впливає на те, що іде в Cloudinary)
 VISION_CONTRAST    = 1.4   # 1.0 = без змін, 1.4 = +40% контраст
@@ -178,6 +181,37 @@ def prepare_for_gallery(photo_bytes: bytes) -> bytes:
 
 # ── 4. Для генерації посту: перевірити URL / байти → JPEG ────────────────────
 
+def prepare_for_kleinanzeigen(photo_bytes: bytes) -> bytes:
+    """
+    Готове фото для Kleinanzeigen: JPEG, 4:3, 1600×1200.
+    Робиться локально ДО завантаження в Cloudinary — без eager-трансформацій.
+    """
+    try:
+        img = _to_rgb(_open(photo_bytes))
+        w, h = img.size
+        if w <= 0 or h <= 0:
+            return prepare_for_cloudinary(photo_bytes)
+        ratio = w / h
+        if ratio > KA_RATIO:
+            new_w = max(1, int(h * KA_RATIO))
+            left = (w - new_w) // 2
+            img = img.crop((left, 0, left + new_w, h))
+        elif ratio < KA_RATIO:
+            new_h = max(1, int(w / KA_RATIO))
+            top = (h - new_h) // 2
+            img = img.crop((0, top, w, top + new_h))
+        img = img.resize((KA_WIDTH, KA_HEIGHT), Image.LANCZOS)
+        result = _to_jpeg(img, quality=JPEG_QUALITY)
+        logger.info(
+            f"prepare_for_kleinanzeigen: {len(photo_bytes)//1024}KB → {len(result)//1024}KB "
+            f"{img.size[0]}x{img.size[1]}"
+        )
+        return result
+    except Exception as e:
+        logger.error(f"prepare_for_kleinanzeigen error: {e}")
+        return prepare_for_cloudinary(photo_bytes)
+
+
 def prepare_for_post(photo_bytes: bytes) -> bytes:
     """
     Готує фото для вставки в пост Kleinanzeigen.
@@ -220,7 +254,7 @@ def process_photo_from_url(url: str) -> bytes | None:
     import urllib.request
     try:
         with urllib.request.urlopen(url, timeout=15) as response:
-            return prepare_for_cloudinary(response.read())
+            return prepare_for_kleinanzeigen(response.read())
     except Exception as e:
         logger.error(f"process_photo_from_url error ({url}): {e}")
         return None
@@ -229,7 +263,7 @@ def process_photo_from_url(url: str) -> bytes | None:
 def process_photo_bytes(photo_bytes: bytes) -> io.BytesIO | None:
     """Зворотна сумісність — повертає BytesIO для reply_document."""
     try:
-        result = prepare_for_cloudinary(photo_bytes)
+        result = prepare_for_kleinanzeigen(photo_bytes)
         buf = io.BytesIO(result)
         buf.name = "photo.jpg"
         return buf

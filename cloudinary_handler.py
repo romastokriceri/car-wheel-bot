@@ -23,6 +23,9 @@ cloudinary.config(
 
 FOLDER_BASE = "tires"
 
+def folder_path(tire_id: str) -> str:
+    return _folder(tire_id)
+
 def _folder(tire_id: str) -> str:
     """
     Повертає шлях до папки з автоматичною нормалізацією ID.
@@ -44,8 +47,6 @@ def _upload(photo_bytes: bytes, tire_id: str, filename: str) -> tuple[str, str]:
         folder=_folder(tire_id),
         overwrite=True,
         resource_type="image",
-        quality="auto",
-        fetch_format="auto",
         use_filename=False,
     )
     url = result["secure_url"]

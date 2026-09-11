@@ -676,7 +676,10 @@ async def analyze_tire_photo_pro(photo_bytes: bytes | list[bytes]) -> dict:
 
 def _v(data: dict, key: str, fallback: str = "—") -> str:
     val = data.get(key)
-    return str(val) if val not in (None, "", "null") else fallback
+    text = str(val) if val not in (None, "", "null") else fallback
+    for ch in ("*", "_", "`", "["):
+        text = text.replace(ch, "\\" + ch)
+    return text
 
 
 def format_tire_summary(data: dict) -> str:

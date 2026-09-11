@@ -8,7 +8,7 @@ from config import (
     GOOGLE_CREDENTIALS_FILE,
     PHOTOS_SHEET_ID, PHOTOS_SHEET_NAME,
     PCOL_TIRE_ID, PCOL_TYPE, PCOL_CLOUDINARY_ID,
-    PCOL_URL, PCOL_UPLOADED_AT, PCOL_USED_IN_POST, PCOL_INDEX,
+    PCOL_URL, PCOL_UPLOADED_AT, PCOL_USED_IN_POST, PCOL_INDEX, PCOL_KA_READY,
 )
 
 logger = logging.getLogger(__name__)
@@ -33,6 +33,7 @@ _HEADERS_BY_COL = {
     PCOL_UPLOADED_AT:   "Uploaded_At",
     PCOL_USED_IN_POST:  "Used_In_Post",
     PCOL_INDEX:         "Index",
+    PCOL_KA_READY:      "KA_Ready",
 }
 
 
@@ -49,14 +50,14 @@ def _get_all_records_positional(sheet: gspread.Worksheet) -> list[dict]:
         return []
 
     records = []
-    for row in values[1:]:  # пропускаємо рядок заголовків
+    for sheet_row, row in enumerate(values[1:], start=2):
         record = {}
         for col, name in _HEADERS_BY_COL.items():
             idx = col - 1  # PCOL_* — 1-based номер колонки (A=1)
             record[name] = row[idx] if idx < len(row) else ""
-        # пропускаємо повністю порожні рядки
         if not record.get("Tire_ID"):
             continue
+        record["_row"] = sheet_row
         records.append(record)
     return records
 
@@ -88,7 +89,13 @@ def _cloudinary_id_from_url(url: str) -> str:
         return url
 
 
-def add_photo(tire_id: str, photo_type: str, url: str, index: int = 0) -> bool:
+def add_photo(
+    tire_id: str,
+    photo_type: str,
+    url: str,
+    index: int = 0,
+    ka_ready: bool = False,
+) -> bool:
     """
     Додає один запис фото в photos-таблицю.
 
@@ -110,12 +117,12 @@ def add_photo(tire_id: str, photo_type: str, url: str, index: int = 0) -> bool:
             _now(),                                   # F — Uploaded_At
             "FALSE",                                  # G — Used_In_Post
             index if photo_type == "gallery" else 0,  # H — Index
+            "TRUE" if ka_ready else "FALSE",          # I — KA_Ready
         ]
 
-        # Записуємо в діапазон B:H поточного порожнього рядка
         next_row = len(sheet.col_values(PCOL_TIRE_ID)) + 1
         start_cell = f"B{next_row}"
-        end_cell   = f"H{next_row}"
+        end_cell   = f"I{next_row}"
         sheet.update(f"{start_cell}:{end_cell}", [row], value_input_option="USER_ENTERED")
         logger.info(f"Photos sheet: added {photo_type} for {tire_id} (index={index})")
         return True
@@ -174,18 +181,68 @@ def get_gallery_count(tire_id: str) -> int:
     return len(get_photos(tire_id, photo_type="gallery"))
 
 
-def mark_used_in_post(tire_id: str) -> bool:
+def get_photo_coverage() -> dict[str, dict]:
+    """
+    Індекс по Photos-аркушу: які ID пройшли через бота і чи є галерея / KA.
+    {"0082": {"has_quick": True, "gallery_count": 3, "ka_ready": 3}, ...}
+    """
+    index: dict[str, dict] = {}
+    try:
+        for row in _get_all_records_positional(_get_sheet()):
+            tid = str(row.get("Tire_ID", "")).strip().zfill(4)
+            if not tid.isdigit():
+                continue
+            entry = index.setdefault(
+                tid, {"has_quick": False, "gallery_count": 0, "ka_ready": 0}
+            )
+            ptype = (row.get("Type") or "").strip()
+            ka = str(row.get("KA_Ready") or "").strip().upper() in ("TRUE", "1", "YES")
+            if ptype == "quick":
+                entry["has_quick"] = True
+            elif ptype == "gallery":
+                entry["gallery_count"] += 1
+                if ka:
+                    entry["ka_ready"] += 1
+    except Exception as e:
+        logger.error(f"get_photo_coverage error: {e}")
+    return index
     """Позначає всі gallery-фото товару як Used_In_Post = TRUE"""
     try:
         sheet = _get_sheet()
         all_rows = _get_all_records_positional(sheet)
-        # ці записи відповідають рядкам таблиці починаючи з row 2
-        for i, row in enumerate(all_rows, start=2):
+        for row in all_rows:
             if (str(row.get("Tire_ID", "")).strip() == tire_id
                     and row.get("Type", "").strip() == "gallery"):
-                sheet.update_cell(i, PCOL_USED_IN_POST, "TRUE")
+                sheet.update_cell(int(row["_row"]), PCOL_USED_IN_POST, "TRUE")
         logger.info(f"Marked gallery photos as used for {tire_id}")
         return True
     except Exception as e:
         logger.error(f"mark_used_in_post error: {e}")
         return False
+
+
+def get_photo_coverage() -> dict[str, dict]:
+    """
+    Індекс по Photos-аркушу: які ID пройшли через бота і чи є галерея / KA.
+    {"0082": {"has_quick": True, "gallery_count": 3, "ka_ready": 3}, ...}
+    """
+    index: dict[str, dict] = {}
+    try:
+        for row in _get_all_records_positional(_get_sheet()):
+            tid = str(row.get("Tire_ID", "")).strip().zfill(4)
+            if not tid.isdigit():
+                continue
+            entry = index.setdefault(
+                tid, {"has_quick": False, "gallery_count": 0, "ka_ready": 0}
+            )
+            ptype = (row.get("Type") or "").strip()
+            ka = str(row.get("KA_Ready") or "").strip().upper() in ("TRUE", "1", "YES")
+            if ptype == "quick":
+                entry["has_quick"] = True
+            elif ptype == "gallery":
+                entry["gallery_count"] += 1
+                if ka:
+                    entry["ka_ready"] += 1
+    except Exception as e:
+        logger.error(f"get_photo_coverage error: {e}")
+    return index

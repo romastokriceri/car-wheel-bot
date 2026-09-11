@@ -14,6 +14,7 @@ sticker_generator.py
 """
 
 import os
+import re
 import tempfile
 from dataclasses import dataclass, field
 from typing import Optional
@@ -67,9 +68,20 @@ class Tire:
         raw_id   = _get("id", "ID", default="0")
         clean_id = "".join(c for c in raw_id if c.isdigit()) or "0"
 
+        size = _get("grosse", "Größe", "groesse")
+        felgentyp = _get("felgentyp", "Felgentyp")
+        if felgentyp and felgentyp.upper() not in size.upper():
+            size = f"{size} {felgentyp}".strip()
+        if size and not re.search(r"R\s*\d{2}", size, re.IGNORECASE):
+            zoll = _get("zoll", "Zoll")
+            if zoll:
+                zoll_n = "".join(c for c in zoll if c.isdigit())
+                if zoll_n:
+                    size = f"{size} R{zoll_n}".strip()
+
         return cls(
             id     = int(clean_id),
-            grosse = _get("grosse", "Größe", "groesse"),
+            grosse = size,
             dot    = _get("dot",    "DOT"),
             marke  = _get("marke",  "Marke"),
             modell = _get("modell", "Modell"),
@@ -129,7 +141,10 @@ class StickerConfig:
     qr_base_url: str = "https://wheel-ads.vercel.app/tire"
 
     def qr_url_for(self, tire: "Tire") -> str:
-        """Повертає повний URL для QR: https://wheel-ads.vercel.app/tire#0080"""
+        """Telegram deeplink — склад сканує QR і одразу бачить лот у боті."""
+        if self.bot_username:
+            user = self.bot_username.lstrip("@")
+            return f"https://t.me/{user}?start=info_{tire.id_str}"
         return f"{self.qr_base_url.rstrip('/')}#{tire.id_str}"
 
     # Рамка та лінії
@@ -153,7 +168,9 @@ class StickerGenerator:
         self.cfg = config
         # Імпорт тут, щоб не створювати циклічну залежність
         from sticker_design import StickerDesign
-        self._design = StickerDesign(config)
+        from sticker_design_v1 import StickerDesignV2Zebra
+        self._design = StickerDesignV2Zebra(config)
+        self._sheet_design = StickerDesign(config)
 
     # ── Один стікер (делегуємо дизайну) ──────────────────────────────────
     def build_sticker(self, tire: Tire) -> Image.Image:
@@ -161,7 +178,7 @@ class StickerGenerator:
 
     # ── А4 з 4 стікерами ─────────────────────────────────────────────────
     def build_a4(self, tire: Tire) -> Image.Image:
-        sticker = self.build_sticker(tire)
+        sticker = self._sheet_design.render(tire)
         rotated = sticker.transpose(Image.ROTATE_270)
         rw, rh  = rotated.size
 
@@ -175,12 +192,13 @@ class StickerGenerator:
         return a4
 
     # ── Зберегти файл ─────────────────────────────────────────────────────
-    def save(self, tire: Tire, out_dir: Optional[str] = None) -> str:
-        a4 = self.build_a4(tire)
+    def save(self, tire: Tire, out_dir: Optional[str] = None, roll: bool = True) -> str:
+        img = self.build_sticker(tire) if roll else self.build_a4(tire)
         out_dir = out_dir or os.getcwd()
         os.makedirs(out_dir, exist_ok=True)
-        path = os.path.join(out_dir, f"sticker_{tire.id_str}.png")
-        a4.save(path, "PNG", dpi=(300, 300))
+        suffix = "roll" if roll else "a4"
+        path = os.path.join(out_dir, f"sticker_{tire.id_str}_{suffix}.png")
+        img.save(path, "PNG", dpi=(300, 300))
         return path
 
     # ── generate() — аліас save() для сумісності з bot.py ────────────────

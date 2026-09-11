@@ -4,7 +4,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # ── Vercel wheel-ads ──────────────────────────────────────────────────────────
-SITE_URL = os.environ.get("SITE_URL", " ")
+SITE_URL = os.environ.get("SITE_URL", "https://wheel-ads.vercel.app").strip()
 
 # ── Telegram ──────────────────────────────────────────────────────────────────
 TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
@@ -70,6 +70,9 @@ PCOL_URL           = 5   # E
 PCOL_UPLOADED_AT   = 6   # F
 PCOL_USED_IN_POST  = 7   # G
 PCOL_INDEX         = 8   # H
+PCOL_KA_READY      = 9   # I  — JPEG 1600×1200 4:3 для Kleinanzeigen
+
+ACCOUNTING_SHEET_NAME = os.environ.get("ACCOUNTING_SHEET_NAME", "Бухгалтерія")
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Аркуш «Диски» (Згідно з твоїм актуальним скріном, де B — це ID)

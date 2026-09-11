@@ -44,11 +44,22 @@ def _felgen_grosse(item: dict) -> str:
 
 def _detect_type(item: dict) -> str:
     """Повертає: 'reifen' | 'felgen' | 'komplettraeder'"""
-    has_felgen = bool(item.get("hat_felgen") or item.get("pcd") or item.get("zoll") or item.get("felgen_marke"))
+    has_felgen = bool(
+        item.get("hat_felgen")
+        or item.get("pcd")
+        or item.get("zoll")
+        or item.get("felgen_marke")
+        or item.get("felgen_grosse")
+    )
+    grosse = str(item.get("grosse") or "")
+    looks_like_tire = bool(re.search(r"\d{3}\s*/\s*\d{2}", grosse))
     has_reifen = bool(
-        (item.get("marke") and not item.get("felgen_marke"))
-        or item.get("profil_mm")
+        item.get("profil_mm")
         or item.get("dot")
+        or item.get("saison")
+        or item.get("felgentyp")
+        or looks_like_tire
+        or (item.get("marke") and not has_felgen)
     )
     if has_felgen and has_reifen:
         return "komplettraeder"
@@ -354,7 +365,7 @@ def _post_reifen_a(item: dict, index_str: str) -> str:
     title = _title_reifen(item)
     return (
         f"{title}\n\n"
-        f"Zum Verkauf stehen {s} Sommerreifen der Premium-Marke {marke}.\n\n"
+        f"Zum Verkauf stehen {s} {saison_label} der Premium-Marke {marke}.\n\n"
         f"{marke} {modell}\n"
         f"{grosse} {index_str}\n"
         f"DOT {dot}\n"
@@ -382,9 +393,9 @@ def _post_felgen_a(item: dict, passend: str) -> str:
     pcd    = _fmt(item.get("pcd"))
     et     = _fmt(item.get("et"))
     dia    = _fmt(item.get("dia"))
-    loch   = _fmt(item.get("lochzahl"))
+    loch   = _fmt(item.get("lochzahl") or item.get("loecher"))
     kba    = _fmt(item.get("felgen_modell"))
-    grosse = _full_grosse(item)
+    grosse = _felgen_grosse(item)
     tid    = _fmt_id(item.get("id", ""))
 
     original = "Original " if _is_oem(marke) else ""
@@ -437,7 +448,7 @@ def _post_komplett_a(item: dict, index_str: str, passend: str) -> str:
     pcd      = _fmt(item.get("pcd"))
     et       = _fmt(item.get("et"))
     dia      = _fmt(item.get("dia"))
-    loch     = _fmt(item.get("lochzahl"))
+    loch     = _fmt(item.get("lochzahl") or item.get("loecher"))
     rmarke   = _fmt(item.get("marke"))
     rmodell  = _fmt(item.get("modell"))
     reifen_grosse = _full_grosse(item)       # розмір шини: "205/45 R17"
@@ -521,9 +532,9 @@ def _post_reifen_b(item: dict, index_str: str) -> str:
         passend_raw = _build_passend_section(item)
     if passend_raw:
         cars = [line.lstrip("▪ ").strip() for line in passend_raw.splitlines() if line.strip()]
-        passend_block = "\n".join(f"  — {c}" for c in cars) + "\n  — Weitere Fahrzeuge mit der Reifengroesse " + grosse
+        passend_block = "\n".join(f"  — {c}" for c in cars) + "\n  — Weitere Fahrzeuge mit der Reifengröße " + grosse
     else:
-        passend_block = f"  — Weitere Fahrzeuge mit der Reifengroesse {grosse}"
+        passend_block = f"  — Weitere Fahrzeuge mit der Reifengröße {grosse}"
 
     comment_block = f"\nHinweis: {comment}\n" if comment else ""
 
@@ -563,7 +574,7 @@ def _post_felgen_b(item: dict, passend: str) -> str:
     et     = _fmt(item.get("et"))
     dia    = _fmt(item.get("dia"))
     kba    = _fmt(item.get("felgen_modell"))
-    grosse = _full_grosse(item)
+    grosse = _felgen_grosse(item)
     tid    = _fmt_id(item.get("id", ""))
 
     original = "Original " if _is_oem(marke) else ""
@@ -626,7 +637,7 @@ def _post_komplett_b(item: dict, index_str: str, passend: str) -> str:
     pcd     = _fmt(item.get("pcd"))
     et      = _fmt(item.get("et"))
     dia     = _fmt(item.get("dia"))
-    loch    = _fmt(item.get("lochzahl"))
+    loch    = _fmt(item.get("lochzahl") or item.get("loecher"))
     rmarke  = _fmt(item.get("marke"))
     rmodell = _fmt(item.get("modell"))
     reifen_grosse = _full_grosse(item)       # розмір шини: "205/45 R17"

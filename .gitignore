@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+credentials.json
+*.pyc
+__pycache__/
+logs/
+*.log
+.venv/
+venv/
+tmp/
+.DS_Store

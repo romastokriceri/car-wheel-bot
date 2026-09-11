@@ -30,7 +30,13 @@ from telegram.ext import (
     filters,
 )
 
-from cloudinary_handler import upload_gallery_photo, upload_quick_photo, get_only_gallery_urls, get_folder_photo_index
+from cloudinary_handler import (
+    upload_gallery_photo,
+    upload_quick_photo,
+    get_only_gallery_urls,
+    get_folder_photo_index,
+    folder_path,
+)
 from config import ALLOWED_USER_IDS, BOT_USERNAME, TELEGRAM_BOT_TOKEN
 from image_processor import (
     process_photo_bytes,
@@ -38,6 +44,7 @@ from image_processor import (
     prepare_for_vision,
     prepare_for_cloudinary,
     prepare_for_gallery,
+    prepare_for_kleinanzeigen,
 )
 from photos_sheet import (
     add_photo,
@@ -45,10 +52,12 @@ from photos_sheet import (
     get_gallery_urls,
     get_quick_url,
     mark_used_in_post,
+    get_photo_coverage,
 )
 from post_generator import generate_kleinanzeigen_post
 from sheets import add_tire, add_felgen, get_recent_tires, get_tire_by_id, get_felgen_by_id, search_tires, join_grosse, join_felgen_grosse, get_all_ids
 from sheets import _get_sheet, get_next_id, update_tire_fields, find_size_brand_matches, set_status
+from sheets import set_photo_folder, get_stock_stats, add_expense, list_recent_expenses
 from sticker_generator import StickerConfig, StickerGenerator
 from sticker_generator import Tire as StickerTire
 from valuation import value_item_async, format_valuation_summary
@@ -185,6 +194,18 @@ def md_escape(text: str) -> str:
     return text
 
 
+async def _safe_md(send_fn, text: str, **kw):
+    """Надсилає Markdown; якщо Telegram не парсить сутності — повтор без parse_mode."""
+    try:
+        return await send_fn(text, parse_mode="Markdown", **kw)
+    except TgBadRequest as e:
+        if "parse" not in str(e).lower() and "entities" not in str(e).lower():
+            raise
+        plain = re.sub(r"[*_`\\]", "", text)
+        kw.pop("parse_mode", None)
+        return await send_fn(plain, **kw)
+
+
 def _escape_vision_data(obj):
     """Рекурсивно екранує Markdown-спецсимволи в усіх string-значеннях
     об'єкта, який повертає Gemini Vision (dict / list / str).
@@ -206,18 +227,30 @@ def _escape_vision_data(obj):
 
 def main_menu_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("➕ Додати шину",          callback_data="menu_add")],
-        [InlineKeyboardButton("📦 Кілька лотів одразу",  callback_data="menu_addbatch")],
-        [InlineKeyboardButton("📸 Додати фото",          callback_data="menu_addphoto")],
-        [InlineKeyboardButton("🖼 Обробити фото",         callback_data="menu_process")],
-        [InlineKeyboardButton("📋 Список товарів",       callback_data="menu_list")],
-        [InlineKeyboardButton("📢 Створити оголошення",  callback_data="menu_post")],
-        [InlineKeyboardButton("🏷 Друк наліпки",          callback_data="menu_sticker")],
-        [InlineKeyboardButton("💰 Оцінити вартість",     callback_data="menu_value")],
-        [InlineKeyboardButton("🔍 Пошук шин",            callback_data="menu_find")],
-        [InlineKeyboardButton("🚗 Пошук по авто",        callback_data="menu_car")],
-        [InlineKeyboardButton("🔩 Перевірка диска",      callback_data="menu_fitment")],
-        [InlineKeyboardButton("ℹ️ Інфо",                 callback_data="menu_info")],
+        [
+            InlineKeyboardButton("➕ Додати", callback_data="menu_add"),
+            InlineKeyboardButton("📦 Пачка", callback_data="menu_addbatch"),
+        ],
+        [
+            InlineKeyboardButton("📸 Фото лоту", callback_data="menu_addphoto"),
+            InlineKeyboardButton("📢 Оголошення", callback_data="menu_post"),
+        ],
+        [
+            InlineKeyboardButton("🏷 Наліпка", callback_data="menu_sticker"),
+            InlineKeyboardButton("💰 Оцінка", callback_data="menu_value"),
+        ],
+        [
+            InlineKeyboardButton("🔍 Пошук", callback_data="menu_find"),
+            InlineKeyboardButton("📋 Список", callback_data="menu_list"),
+        ],
+        [
+            InlineKeyboardButton("🚗 По авто", callback_data="menu_car"),
+            InlineKeyboardButton("🔩 Диск", callback_data="menu_fitment"),
+        ],
+        [
+            InlineKeyboardButton("ℹ️ Склад / фото", callback_data="menu_info"),
+            InlineKeyboardButton("💶 Бухгалтерія", callback_data="menu_acc"),
+        ],
     ])
 
 
@@ -227,8 +260,10 @@ def back_keyboard() -> InlineKeyboardMarkup:
 
 def info_menu_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
+        [InlineKeyboardButton("📊 Зведення складу", callback_data="info_stats")],
         [InlineKeyboardButton("🚫 Не пройшли через бота", callback_data="info_notbot")],
-        [InlineKeyboardButton("📷 Не сфотографовано",     callback_data="info_nophoto")],
+        [InlineKeyboardButton("📷 Не сфотографовано", callback_data="info_nophoto")],
+        [InlineKeyboardButton("🩶 Сірий резерв", callback_data="info_grau")],
         [InlineKeyboardButton("◀️ Меню", callback_data="menu_back")],
     ])
 
@@ -308,8 +343,12 @@ async def show_main_menu(update: Update, text: str = "🚗 *CarWheel Bot*\nОб�
 @auth
 async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     args = ctx.args
-    if args and args[0].startswith("info_"):
-        tire_id = args[0].replace("info_", "").zfill(4)
+    payload = (args[0] if args else "").strip()
+    if payload.startswith("info_") or payload.startswith("edit_") or (
+        payload.isdigit() and len(payload) <= 4
+    ):
+        raw = payload.replace("info_", "").replace("edit_", "")
+        tire_id = raw.zfill(4)
         tire = get_tire_by_id(tire_id)
         if not tire:
             await update.message.reply_text(
@@ -319,20 +358,41 @@ async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
             )
             return
         emoji = SAISON_EMOJI.get(tire.get("saison", ""), "")
-        await update.message.reply_text(
-            f"🏷 *Шина #{tire_id}*\n\n"
-            f"🏭 {tire.get('marke', '')} {tire.get('modell', '')}\n"
-            f"📐 {tire.get('grosse', '')} {emoji}\n"
-            f"📅 DOT {tire.get('dot', '')}\n"
-            f"🔬 Профіль: {tire.get('profil_mm', '')} мм\n"
-            f"⚖️ {tire.get('belastung', '')} {tire.get('geschw', '')}\n"
-            f"💶 {tire.get('preis', '')}",
-            parse_mode="Markdown",
-            reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton("🏷 Надрукувати", callback_data=f"print_{tire_id}"),
-                InlineKeyboardButton("◀️ Меню",        callback_data="menu_back"),
-            ]]),
+        size = join_grosse(tire.get("grosse", "") or "", tire.get("felgentyp", "") or "")
+        gallery_cnt = photos_gallery_count(tire_id)
+        quick_url = get_quick_url(tire_id)
+        status = tire.get("status") or "—"
+        text = (
+            f"🏷 *Лот #{tire_id}* · _{md_escape(str(status))}_\n\n"
+            f"🏭 {md_escape(str(tire.get('marke', '')))} {md_escape(str(tire.get('modell', '')))}\n"
+            f"📐 {md_escape(size)} {emoji}\n"
+            f"📅 DOT {md_escape(str(tire.get('dot', '')))}\n"
+            f"🔬 Профіль: {md_escape(str(tire.get('profil_mm', '')))} мм\n"
+            f"⚖️ {md_escape(str(tire.get('belastung', '')))} {md_escape(str(tire.get('geschw', '')))}\n"
+            f"💶 {md_escape(str(tire.get('preis', '')))}\n"
+            f"📸 Галерея: {gallery_cnt} фото"
         )
+        buttons = [[
+            InlineKeyboardButton("📢 Пост", callback_data="menu_post"),
+            InlineKeyboardButton("🏷 Наліпка", callback_data=f"print_{tire_id}"),
+        ]]
+        if payload.startswith("edit_") or _is_allowed(update):
+            buttons.append([
+                InlineKeyboardButton("📸 Додати фото", callback_data="menu_addphoto"),
+                InlineKeyboardButton("◀️ Меню", callback_data="menu_back"),
+            ])
+        else:
+            buttons.append([InlineKeyboardButton("◀️ Меню", callback_data="menu_back")])
+        await _safe_md(
+            update.message.reply_text,
+            text,
+            reply_markup=InlineKeyboardMarkup(buttons),
+        )
+        if quick_url:
+            try:
+                await update.message.reply_photo(quick_url, caption="Головне фото")
+            except Exception:
+                pass
         return
     await show_main_menu(update)
 
@@ -358,8 +418,8 @@ async def menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         lines = ["*Останні товари:*\n"]
         for t in tires:
             lines.append(
-                f"🔹 *{md_escape(str(t.get('ID', '?')))}* — {md_escape(str(t.get('Marke', '')))} {md_escape(str(t.get('Modell', '')))} "
-                f"{md_escape(str(t.get('Größe', '')))} | {md_escape(str(t.get('Preis', '')))} | {md_escape(str(t.get('Status', '')))}"
+                f"🔹 *{md_escape(str(t.get('id', '?')))}* — {md_escape(str(t.get('marke', '')))} {md_escape(str(t.get('modell', '')))} "
+                f"{md_escape(join_grosse(str(t.get('grosse', '')), str(t.get('felgentyp', ''))))} | {md_escape(str(t.get('preis', '')))} | {md_escape(str(t.get('status', '')))}"
             )
         await _safe_edit(
             query, "\n".join(lines),
@@ -419,9 +479,9 @@ async def menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         ctx.user_data["awaiting"] = "sticker"
         await _safe_edit(
             query,
-            "🏷 *Друк наліпки A6*\n\n"
+            "🏷 *Наліпка для рулону Zebra ZD-421*\n\n"
             "Введи ID товару (наприклад: `0021`):\n\n"
-            "_Буде згенеровано PNG A4 × 4 — відкрий і надрукуй на Kyocera FS-1030D_",
+            "_PNG 148×104 мм, QR відкриває лот у Telegram_",
             parse_mode="Markdown",
             reply_markup=back_keyboard(),
         )
@@ -438,10 +498,33 @@ async def menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     elif data == "menu_info":
         await _safe_edit(
             query,
-            "ℹ️ *Інфо*\n\nОбери розділ:",
+            "ℹ️ *Склад і фото*\n\nОбери розділ:",
             parse_mode="Markdown",
             reply_markup=info_menu_keyboard(),
         )
+
+    elif data == "menu_acc":
+        ctx.user_data["awaiting"] = "expense"
+        expenses = list_recent_expenses(8)
+        lines = ["💶 *Бухгалтерія*\n", "_Сірі лоти — резерв, окремо від активного складу._\n"]
+        if expenses:
+            lines.append("*Останні витрати:*")
+            for e in expenses:
+                lines.append(
+                    f"• {md_escape(e['date'])} · {md_escape(e['type'])} · "
+                    f"{md_escape(e['amount'])} · #{md_escape(e['item_id'] or '—')} "
+                    f"{md_escape(e['note'])}"
+                )
+        else:
+            lines.append("_Витрат ще немає._")
+        lines.append(
+            "\nВведи витрату:\n"
+            "`12.99 anzeige 0080 буст`\n"
+            "`8 boost`\n"
+            "`140 einkauf 0082 закупка`\n\n"
+            "Типи: `anzeige` `boost` `einkauf` `sonstiges`"
+        )
+        await _safe_edit(query, "\n".join(lines), parse_mode="Markdown", reply_markup=back_keyboard())
 
     elif data == "menu_process":
         ctx.user_data["process_count"] = 0
@@ -497,13 +580,14 @@ async def info_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     if not _is_allowed(update):
         return
 
-    if query.data not in ("info_notbot", "info_nophoto"):
+    if query.data not in ("info_notbot", "info_nophoto", "info_stats", "info_grau"):
         return
 
     await query.message.reply_text("⏳ Рахую...")
     try:
         all_ids = get_all_ids()
         folder_index = get_folder_photo_index()
+        sheet_index = get_photo_coverage()
     except Exception as e:
         logger.error(f"info_callback error: {e}", exc_info=True)
         await query.message.reply_text(
@@ -512,9 +596,53 @@ async def info_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         )
         return
 
+    def _merged(tid: str) -> dict:
+        c = folder_index.get(tid, {})
+        s = sheet_index.get(tid, {})
+        return {
+            "has_quick": bool(c.get("has_quick") or s.get("has_quick")),
+            "gallery_count": max(int(c.get("gallery_count") or 0), int(s.get("gallery_count") or 0)),
+            "ka_ready": int(s.get("ka_ready") or 0),
+            "in_bot": tid in folder_index or tid in sheet_index,
+        }
+
+    if query.data == "info_stats":
+        stock = get_stock_stats()
+        through = sum(1 for i in all_ids if _merged(i)["in_bot"])
+        photographed = sum(1 for i in all_ids if _merged(i)["gallery_count"] > 0)
+        ka_ok = sum(1 for i in all_ids if _merged(i)["ka_ready"] > 0)
+        text = (
+            f"📊 *Зведення складу*\n\n"
+            f"Усього лотів: *{stock['total']}*\n"
+            f"✅ Активні (lager): *{stock['lager']}*\n"
+            f"🩶 Сірий резерв: *{stock['grau']}*\n"
+            f"💰 Продано: *{stock['verkauft']}*\n"
+            f"🏎 Шини: {stock['reifen']} · 🔄 Комплекти: {stock['komplett']} · 🔩 Диски: {stock['felgen_only']}\n\n"
+            f"*Фото:*\n"
+            f"🤖 Пройшли через бота: *{through}/{len(all_ids)}*\n"
+            f"📷 Відфоткані (галерея): *{photographed}/{len(all_ids)}*\n"
+            f"🖼 Готові до Kleinanzeigen: *{ka_ok}/{len(all_ids)}*"
+        )
+        await query.message.reply_text(text, parse_mode="Markdown", reply_markup=info_back_keyboard())
+        return
+
+    if query.data == "info_grau":
+        items = get_stock_stats().get("grau_items") or []
+        lines = [f"🩶 *Сірий резерв: {len(items)}* _(не рекламувати окремо)_"]
+        for it in items[:80]:
+            lines.append(
+                f"• #{it['id']} {it.get('marke') or ''} {it.get('grosse') or ''} "
+                f"{it.get('preis') or ''} _{it.get('kind')}_"
+            )
+        await query.message.reply_text(
+            "\n".join(lines) or "Порожньо",
+            parse_mode="Markdown",
+            reply_markup=info_back_keyboard(),
+        )
+        return
+
     if query.data == "info_notbot":
-        # Немає в Cloudinary ЖОДНОГО фото → ніколи не проходили через /add чи /scan
-        missing = [i for i in all_ids if i not in folder_index]
+        missing = [i for i in all_ids if not _merged(i)["in_bot"]]
         await _send_id_list(
             query.message,
             f"🚫 *Не пройшли через бота: {len(missing)}*",
@@ -523,9 +651,7 @@ async def info_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         return
 
     if query.data == "info_nophoto":
-        # Є ID в базі, але в Cloudinary немає жодного gallery-фото
-        # (тільки quick або взагалі нічого)
-        missing = [i for i in all_ids if folder_index.get(i, {}).get("gallery_count", 0) == 0]
+        missing = [i for i in all_ids if _merged(i)["gallery_count"] == 0]
         await _send_id_list(
             query.message,
             f"📷 *Не сфотографовано (немає фото галереї): {len(missing)}*",
@@ -557,6 +683,8 @@ async def awaiting_text_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE) 
         await _do_sticker(update.message, text)
     elif mode == "value":
         await _do_value(update.message, text)
+    elif mode == "expense":
+        await _do_expense(update.message, text)
     # якщо mode == None — просто ігноруємо
 
 # ── Дії: пошук, авто, диск, пост, склад, наліпка ─────────────────────────────
@@ -619,7 +747,7 @@ async def _do_find(msg, query: str) -> None:
             # інакше "R" (чи "R..C") зникає з видачі
             grosse    = str(t.get("grosse", ""))
             felgentyp = str(t.get("felgentyp", ""))
-            size_full = md_escape(f"{grosse}{felgentyp}".strip())
+            size_full = md_escape(join_grosse(grosse, felgentyp))
             emoji     = SAISON_EMOJI.get(t.get("saison", ""), "")
             profil    = f" | {md_escape(str(t['profil_mm']))}мм" if t.get("profil_mm") else ""
             set_info  = f" | {md_escape(str(t['set']))}x" if t.get("set") else ""
@@ -824,7 +952,7 @@ async def _do_post_by_id(msg, raw_id: str) -> None:
     await msg.reply_text("✍️ Генерую текст посту...")
     tire["gallery_urls"] = gallery_urls
     post_text = generate_kleinanzeigen_post(tire)
-    await msg.reply_text(f"```\n{post_text}\n```", parse_mode="Markdown")
+    await msg.reply_text(post_text)
 
     # ── Завантажуємо фото з Cloudinary і надсилаємо як файли (без стиснення) ──
     await msg.reply_text(f"📥 Завантажую {len(gallery_urls)} фото з Cloudinary…")
@@ -874,20 +1002,21 @@ async def _do_sticker(msg, raw_id: str) -> None:
         )
         return
 
-    await msg.reply_text("🖨 Генерую наліпку...")
+    await msg.reply_text("🖨 Генерую наліпку для рулону...")
     try:
-        png_path = _sticker_gen.generate(StickerTire.from_dict(tire))
+        sticker = StickerTire.from_dict(tire)
+        png_path = _sticker_gen.generate(sticker)
+        size = join_grosse(str(tire.get("grosse", "")), str(tire.get("felgentyp", ""))) or sticker.grosse
         with open(png_path, "rb") as f:
             await msg.reply_document(
                 document=f,
-                filename=f"sticker_{tire_id}.png",
+                filename=f"sticker_{tire_id}_roll.png",
                 caption=(
-                    f"🏷 *Наліпка #{tire_id}*\n"
+                    f"🏷 Наліпка #{tire_id} · рулон Zebra 148×104 мм\n"
                     f"{tire.get('marke', '')} {tire.get('modell', '')} "
-                    f"{tire.get('grosse', '')} | DOT {str(tire.get('dot', ''))[-2:]}\n\n"
-                    f"Відкрий PNG і роздрукуй 🖨"
+                    f"{size} | DOT {str(tire.get('dot', ''))[-2:]}\n"
+                    f"QR: відкриває лот у Telegram"
                 ),
-                parse_mode="Markdown",
             )
         os.unlink(png_path)
         await msg.reply_text(
@@ -900,6 +1029,38 @@ async def _do_sticker(msg, raw_id: str) -> None:
     except Exception as e:
         logger.error(f"Sticker error: {e}", exc_info=True)
         await msg.reply_text(f"❌ Помилка генерації наліпки: {e}", reply_markup=back_keyboard())
+
+
+async def _do_expense(msg, raw: str) -> None:
+    """Формат: 12.99 anzeige 0080 коментар"""
+    parts = raw.strip().split()
+    if not parts:
+        await msg.reply_text("Введи суму, наприклад: `12.99 anzeige 0080 буст`", parse_mode="Markdown")
+        return
+    amount = parts[0].replace(",", ".").replace("€", "")
+    exp_type = parts[1].lower() if len(parts) > 1 else "anzeige"
+    if exp_type not in ("anzeige", "boost", "einkauf", "sonstiges"):
+        exp_type = "sonstiges"
+    item_id = ""
+    note_parts = parts[2:]
+    if note_parts and note_parts[0].replace("#", "").isdigit():
+        item_id = note_parts[0].replace("#", "").zfill(4)
+        note_parts = note_parts[1:]
+    note = " ".join(note_parts)
+    status = ""
+    if item_id:
+        item = get_tire_by_id(item_id) or {}
+        status = item.get("status") or ""
+    ok = add_expense(amount, exp_type, item_id, note, status)
+    if not ok:
+        await msg.reply_text("❌ Не вдалось записати витрату.", reply_markup=main_menu_keyboard())
+        return
+    await msg.reply_text(
+        f"✅ Витрата {amount}€ · {exp_type}"
+        + (f" · #{item_id}" if item_id else "")
+        + (f" · {note}" if note else ""),
+        reply_markup=main_menu_keyboard(),
+    )
 
 # ── /add CONVERSATION ─────────────────────────────────────────────────────────
 
@@ -998,7 +1159,7 @@ async def batch_done(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         if not data:
             failed += 1
             continue
-        queue.append((photo_bytes, _escape_vision_data(data)))
+        queue.append((photo_bytes, data))
 
     if not queue:
         await status_msg.edit_text(
@@ -1198,11 +1359,6 @@ async def analyze_now_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -
         )
         return ADD_PHOTO
 
-    # Екрануємо Markdown-спецсимволи в усьому, що повернув Gemini Vision —
-    # інакше зірочки/підкреслення в назвах моделей зламають parse_mode="Markdown"
-    # і повідомлення з результатом не дійде (саме це сталось у логах вище).
-    data = _escape_vision_data(data)
-
     # ── ID картки та кількість з етикетки — не залежать від типу товару,
     #    тож ловимо їх завжди, до будь-якого розгалуження ────────────────────
     if data.get("id") and not ctx.user_data.get("detected_id"):
@@ -1291,8 +1447,11 @@ async def add_id_match_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) 
             photo_bytes = ctx.user_data.get("photo_bytes")
             if photo_bytes:
                 idx = photos_gallery_count(tire_id) + 1
-                url, _cid = upload_gallery_photo(prepare_for_gallery(photo_bytes), tire_id, idx)
-                add_photo(tire_id, "gallery", url, index=idx)
+                asyncio.create_task(
+                    _upload_gallery_ka_background(
+                        query.message.get_bot(), query.message.chat_id, tire_id, photo_bytes, idx
+                    )
+                )
         except Exception as e:
             logger.error(f"idmatch_update error: {e}", exc_info=True)
             await query.message.reply_text(
@@ -1989,6 +2148,7 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, for
         )
         photo_url, _cid = upload_quick_photo(photo_b, tire_id)
         add_photo(tire_id, "quick", photo_url, index=0)
+        set_photo_folder(tire_id, folder_path(tire_id))
 
         saved_id    = tire_id
         description = (
@@ -2046,6 +2206,7 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, for
 
         photo_url, _cid = upload_quick_photo(photo_b, saved_id)
         add_photo(saved_id, "quick", photo_url, index=0)
+        set_photo_folder(saved_id, folder_path(saved_id))
 
         description = (
             f"{vision.get('marke', '')} {vision.get('modell', '')} "
@@ -2062,6 +2223,7 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, for
         saved_id        = add_tire(vision, price, set_count, tire_id=tire_id)
         photo_url, _cid = upload_quick_photo(photo_b, saved_id)
         add_photo(saved_id, "quick", photo_url, index=0)
+        set_photo_folder(saved_id, folder_path(saved_id))
 
         description = (
             f"{vision.get('marke', '')} {vision.get('modell', '')} {vision.get('grosse', '')}"
@@ -2134,6 +2296,27 @@ async def _gallery_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE, raw_id:
     return GALLERY_WAIT
 
 
+async def _upload_gallery_ka_background(bot, chat_id: int, tire_id: str, photo_bytes: bytes, idx: int) -> str | None:
+    """Локальний 4:3 JPEG, потім один простий upload — без Cloudinary-трансформацій."""
+    try:
+        jpeg = await asyncio.to_thread(prepare_for_kleinanzeigen, photo_bytes)
+        url, _ = await asyncio.to_thread(upload_gallery_photo, jpeg, tire_id, idx)
+        add_photo(tire_id, "gallery", url, index=idx, ka_ready=True)
+        set_photo_folder(tire_id, folder_path(tire_id))
+        await bot.send_message(
+            chat_id=chat_id,
+            text=f"✅ Фото {idx} готове для Kleinanzeigen (1600×1200, 4:3).",
+        )
+        return url
+    except Exception as e:
+        logger.error(f"KA background upload {tire_id} #{idx}: {e}", exc_info=True)
+        try:
+            await bot.send_message(chat_id=chat_id, text=f"⚠️ Фото {idx} не вдалось підготувати: {e}")
+        except Exception:
+            pass
+        return None
+
+
 async def gallery_got_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     if not _is_allowed(update):
         return ConversationHandler.END
@@ -2148,14 +2331,14 @@ async def gallery_got_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> i
     else:
         tg_file = await msg.photo[-1].get_file()
     photo_bytes = bytes(await tg_file.download_as_bytearray())
-    idx          = ctx.user_data["gallery_start_index"] + len(ctx.user_data["gallery_new_urls"])
-    url, _cid    = upload_gallery_photo(prepare_for_gallery(photo_bytes), tire_id, idx)
-    add_photo(tire_id, "gallery", url, index=idx)
-    ctx.user_data["gallery_new_urls"].append(url)
-
-    await update.message.reply_text(
-        f"✅ Фото {idx} збережено. Надішли ще або завершуй:",
+    idx = ctx.user_data["gallery_start_index"] + len(ctx.user_data["gallery_new_urls"])
+    ctx.user_data["gallery_new_urls"].append(f"pending:{idx}")
+    await msg.reply_text(
+        f"⏳ Фото {idx} прийнято, готую для Kleinanzeigen у фоні…",
         reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ Завершити", callback_data="done_gallery")]]),
+    )
+    asyncio.create_task(
+        _upload_gallery_ka_background(msg.get_bot(), msg.chat_id, tire_id, photo_bytes, idx)
     )
     return GALLERY_WAIT
 
@@ -2272,6 +2455,7 @@ async def import_got_quick(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> in
     photo_bytes = bytes(await tg_file.download_as_bytearray())
     url, _ = upload_quick_photo(prepare_for_gallery(photo_bytes), tire_id)
     add_photo(tire_id, "quick", url, index=0)
+    set_photo_folder(tire_id, folder_path(tire_id))
     ctx.user_data["import_quick_done"] = True
 
     await msg.reply_text(
@@ -2297,14 +2481,14 @@ async def import_got_gallery(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> 
         tg_file = await msg.photo[-1].get_file()
 
     photo_bytes = bytes(await tg_file.download_as_bytearray())
-    idx      = ctx.user_data["import_gallery_idx"] + len(ctx.user_data["import_new_urls"])
-    url, _   = upload_gallery_photo(prepare_for_gallery(photo_bytes), tire_id, idx)
-    add_photo(tire_id, "gallery", url, index=idx)
-    ctx.user_data["import_new_urls"].append(url)
-
+    idx = ctx.user_data["import_gallery_idx"] + len(ctx.user_data["import_new_urls"])
+    ctx.user_data["import_new_urls"].append(f"pending:{idx}")
     await msg.reply_text(
-        f"✅ Фото {idx} збережено. Надішли ще або завершуй:",
+        f"⏳ Фото {idx} прийнято, готую для Kleinanzeigen у фоні…",
         reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ Завершити", callback_data="done_import")]]),
+    )
+    asyncio.create_task(
+        _upload_gallery_ka_background(msg.get_bot(), msg.chat_id, tire_id, photo_bytes, idx)
     )
     return IMPORT_GALLERY
 
@@ -2433,8 +2617,8 @@ async def cmd_list(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     lines = ["*Останні товари:*\n"]
     for t in tires:
         lines.append(
-            f"🔹 *{md_escape(str(t.get('ID', '?')))}* — {md_escape(str(t.get('Marke', '')))} {md_escape(str(t.get('Modell', '')))} "
-            f"{md_escape(str(t.get('Größe', '')))} | {md_escape(str(t.get('Preis', '')))} | {md_escape(str(t.get('Status', '')))}"
+            f"🔹 *{md_escape(str(t.get('id', '?')))}* — {md_escape(str(t.get('marke', '')))} {md_escape(str(t.get('modell', '')))} "
+            f"{md_escape(join_grosse(str(t.get('grosse', '')), str(t.get('felgentyp', ''))))} | {md_escape(str(t.get('preis', '')))} | {md_escape(str(t.get('status', '')))}"
         )
     await update.message.reply_text("\n".join(lines), parse_mode="Markdown", reply_markup=back_keyboard())
 
@@ -2528,7 +2712,7 @@ async def cmd_process(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         return
 
     await update.message.reply_text(
-        f"⚙️ Обробляю {len(urls)} фото для ID {tire_id}...\n_(crop 4:3 → 1600×1200)_",
+            f"⚙️ Обробляю {len(urls)} фото для ID {tire_id}...\n_(crop 4:3 → 1600×1200, локально)_",
         parse_mode="Markdown",
     )
     ok = 0
@@ -2611,7 +2795,7 @@ async def post_nophoto_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) 
         return
     await query.message.reply_text("✍️ Генерую текст посту...")
     post_text = generate_kleinanzeigen_post(tire)
-    await query.message.reply_text(f"```\n{post_text}\n```", parse_mode="Markdown")
+    await query.message.reply_text(post_text)
     await query.message.reply_text(
         f"✅ Пост для *#{tire_id}* готовий _(без фото)_",
         parse_mode="Markdown",
@@ -2860,9 +3044,9 @@ def main() -> None:
     # ── Глобальні callbacks (лише після conversations) ────────────────────────
     app.add_handler(CallbackQueryHandler(
         menu_callback,
-        pattern="^menu_(list|back|find|car|fitment|post|stock|sticker|info|value)$",
+        pattern="^menu_(list|back|find|car|fitment|post|stock|sticker|info|value|acc)$",
     ))
-    app.add_handler(CallbackQueryHandler(info_callback,         pattern="^info_(notbot|nophoto)$"))
+    app.add_handler(CallbackQueryHandler(info_callback,         pattern="^info_(notbot|nophoto|stats|grau)$"))
     app.add_handler(CallbackQueryHandler(print_callback,        pattern=r"^print_\d+$"))
     app.add_handler(CallbackQueryHandler(post_nophoto_callback, pattern=r"^post_nophoto_"))
 

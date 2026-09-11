@@ -6,6 +6,7 @@ import gspread
 from rapidfuzz import fuzz
 from typing import Optional
 from google.oauth2.service_account import Credentials
+from datetime import date
 from config import (
     GOOGLE_SHEETS_ID, GOOGLE_CREDENTIALS_FILE, SHEET_NAME, FELGEN_SHEET_NAME,
     COL_STATUS, COL_ID, COL_MARKE, COL_MODELL, COL_GROSSE, COL_FELGENTYP,
@@ -17,7 +18,9 @@ from config import (
     FCOL_EINKAUF_PR, FCOL_VERKAUF_PR,
     FCOL_GROSSE, FCOL_PCD, FCOL_ET, FCOL_ZOLL, FCOL_DIA, FCOL_LOECHER,
     FCOL_CLIENT, FCOL_VERKAUF_DAT, FCOL_EINKAUF_DAT, FCOL_PHOTO_FOLDER,
+    ACCOUNTING_SHEET_NAME,
 )
+from brands import canonicalize_brand
 
 logger = logging.getLogger(__name__)
 
@@ -151,6 +154,9 @@ def _normalize_row(row: dict) -> dict:
         "einkaufspreis": pick("Einkaufspreis", "Закупка"),
         "preis":         pick("Preis", "Ціна", "Price"),
         "client":        pick("Client", "Клієнт"),
+        "belastung":     pick("Belastung", "Lastindex", "LI", "Belastungsindex"),
+        "geschw":        pick("Geschwindigkeit", "Geschw", "SI", "Geschwindigkeitsindex"),
+        "photo_folder":  pick("Photo_Folder", "Photo", "Fotos"),
     }
 
 
@@ -218,8 +224,9 @@ def add_felgen(
         sheet  = client.open_by_key(GOOGLE_SHEETS_ID).worksheet(FELGEN_SHEET_NAME)
 
         values_by_col = {
+            FCOL_STATUS:     "lager",
             FCOL_ID:         felgen_id,
-            FCOL_MARKE:      felgen_data.get("felgen_marke")  or "",
+            FCOL_MARKE:      canonicalize_brand(felgen_data.get("felgen_marke") or ""),
             FCOL_MODELL:     felgen_data.get("felgen_modell") or "",
             FCOL_SET:        set_count,
             FCOL_EINKAUF_PR: f"{price},00€" if price else "",
@@ -229,6 +236,7 @@ def add_felgen(
             FCOL_ZOLL:       felgen_data.get("zoll")          or "",
             FCOL_DIA:        felgen_data.get("dia")           or "",
             FCOL_LOECHER:    felgen_data.get("loecher")       or "",
+            FCOL_EINKAUF_DAT: date.today().isoformat(),
         }
 
         # Повний рядок від колонки A. Пишемо через _append_row_no_autodetect
@@ -256,8 +264,9 @@ def add_tire(vision_data: dict, price: str, set_count: str, tire_id: str | None 
         raw_grosse, raw_felgtyp = split_grosse(raw_grosse)
 
     values_by_col = {
+        COL_STATUS:       "lager",
         COL_ID:           tire_id,
-        COL_MARKE:        vision_data.get("marke")     or "",
+        COL_MARKE:        canonicalize_brand(vision_data.get("marke") or ""),
         COL_MODELL:       vision_data.get("modell")    or "",
         COL_GROSSE:       raw_grosse,
         COL_FELGENTYP:    raw_felgtyp,
@@ -272,6 +281,7 @@ def add_tire(vision_data: dict, price: str, set_count: str, tire_id: str | None 
         COL_EINKAUF_PR:   "",
         COL_PREIS:        f"{price},00€" if price else "",
         COL_CLIENT:       "",
+        COL_EINKAUF_DAT:  date.today().isoformat(),
     }
 
     # Повний рядок від колонки A, запис через явний діапазон
@@ -394,6 +404,7 @@ def get_tire_by_id(tire_id: str) -> Optional[dict]:
                 "client":        g(COL_CLIENT),
                 "verkaufsdatum": g(COL_VERKAUF_DAT),
                 "einkaufsdatum": g(COL_EINKAUF_DAT),
+                "photo_folder":  g(COL_PHOTO),
                 "belastung":     g(COL_BELASTUNG),
                 "geschw":        g(COL_GESCHW),
             }
@@ -417,6 +428,8 @@ def get_tire_by_id(tire_id: str) -> Optional[dict]:
         # Чистий диск із листа Диски
         felgen_data["felgen_marke"] = felgen_data.get("marke")
         felgen_data["felgen_modell"] = felgen_data.get("modell")
+        felgen_data["felgen_grosse"] = felgen_data.get("grosse") or ""
+        felgen_data["lochzahl"] = felgen_data.get("loecher")
         felgen_data["hat_felgen"] = True
         return felgen_data
 
@@ -430,6 +443,8 @@ def get_tire_by_id(tire_id: str) -> Optional[dict]:
         combined["zoll"]          = felgen_data.get("zoll")
         combined["dia"]           = felgen_data.get("dia")
         combined["loecher"]       = felgen_data.get("loecher")
+        combined["lochzahl"]      = felgen_data.get("loecher")
+        combined["felgen_grosse"] = felgen_data.get("grosse") or ""
         combined["hat_felgen"]    = True
         
         if not combined.get("preis") and felgen_data.get("preis"):
@@ -990,6 +1005,7 @@ def get_felgen_by_id(felgen_id: str) -> Optional[dict]:
             "client":        g(FCOL_CLIENT),
             "verkaufsdatum": g(FCOL_VERKAUF_DAT),
             "einkaufsdatum": g(FCOL_EINKAUF_DAT),
+            "photo_folder":  g(FCOL_PHOTO_FOLDER),
             "item_type":     "felgen",
         }
     except Exception as e:
@@ -1044,3 +1060,164 @@ def find_felgen_for_car(pcd: str, et_min: int, et_max: int, zoll_list: list[int]
             result.append(f)
     result.sort(key=lambda f: 0 if f["_status_norm"] == "lager" else 1)
     return result
+
+
+def set_photo_folder(item_id: str, folder: str) -> bool:
+    """Пише шлях Cloudinary-папки в Tires і/або Диски."""
+    numeric = item_id.lstrip("0") or "0"
+    wrote = False
+    try:
+        sheet = _get_sheet()
+        cell = sheet.find(item_id, in_column=COL_ID) or sheet.find(numeric, in_column=COL_ID)
+        if cell:
+            sheet.update_cell(cell.row, COL_PHOTO, folder)
+            wrote = True
+    except Exception as e:
+        logger.error(f"set_photo_folder (Tires) error: {e}")
+    try:
+        felgen_sheet = _get_client().open_by_key(GOOGLE_SHEETS_ID).worksheet(FELGEN_SHEET_NAME)
+        cell = felgen_sheet.find(item_id, in_column=FCOL_ID) or felgen_sheet.find(numeric, in_column=FCOL_ID)
+        if cell:
+            felgen_sheet.update_cell(cell.row, FCOL_PHOTO_FOLDER, folder)
+            wrote = True
+    except Exception as e:
+        logger.error(f"set_photo_folder (Диски) error: {e}")
+    return wrote
+
+
+def get_stock_stats() -> dict:
+    """
+    Статистика складу з Tires (+ унікальні диски без шини).
+    Сірі (grau) рахуються окремо від активних (lager) — для бухгалтерії.
+    """
+    stats = {
+        "total": 0,
+        "lager": 0,
+        "grau": 0,
+        "verkauft": 0,
+        "other": 0,
+        "komplett": 0,
+        "reifen": 0,
+        "felgen_only": 0,
+        "grau_items": [],
+    }
+    seen: set[str] = set()
+
+    def _count_status(status_raw: str) -> str:
+        return _STATUS_ALIASES.get((status_raw or "").strip().lower(), "") or "other"
+
+    try:
+        for raw in _safe_get_all_rows(_get_sheet()):
+            r = _normalize_row(raw)
+            rid = (r.get("id") or "").zfill(4) if (r.get("id") or "").isdigit() else r.get("id")
+            if not rid:
+                continue
+            seen.add(rid)
+            stats["total"] += 1
+            st = _count_status(r.get("status", ""))
+            stats[st] = stats.get(st, 0) + 1
+            if r.get("felgen"):
+                stats["komplett"] += 1
+            else:
+                stats["reifen"] += 1
+            if st == "grau":
+                stats["grau_items"].append({
+                    "id": rid,
+                    "marke": r.get("marke"),
+                    "grosse": join_grosse(r.get("grosse", ""), r.get("felgentyp", "")),
+                    "preis": r.get("preis"),
+                    "einkaufspreis": r.get("einkaufspreis"),
+                    "kind": "reifen",
+                })
+    except Exception as e:
+        logger.error(f"get_stock_stats (Tires): {e}")
+
+    try:
+        felgen_sheet = _get_client().open_by_key(GOOGLE_SHEETS_ID).worksheet(FELGEN_SHEET_NAME)
+        for raw in _safe_get_all_rows(felgen_sheet):
+            r = _normalize_felgen_row(raw)
+            rid = (r.get("id") or "").zfill(4) if (r.get("id") or "").isdigit() else r.get("id")
+            if not rid or rid in seen:
+                continue
+            stats["total"] += 1
+            stats["felgen_only"] += 1
+            st = _count_status(r.get("status", ""))
+            stats[st] = stats.get(st, 0) + 1
+            if st == "grau":
+                stats["grau_items"].append({
+                    "id": rid,
+                    "marke": r.get("marke"),
+                    "grosse": r.get("grosse"),
+                    "preis": r.get("preis"),
+                    "einkaufspreis": r.get("einkaufspreis"),
+                    "kind": "felgen",
+                })
+    except Exception as e:
+        logger.error(f"get_stock_stats (Диски): {e}")
+
+    return stats
+
+
+def _get_accounting_sheet() -> gspread.Worksheet:
+    ss = _get_client().open_by_key(GOOGLE_SHEETS_ID)
+    try:
+        return ss.worksheet(ACCOUNTING_SHEET_NAME)
+    except Exception:
+        ws = ss.add_worksheet(title=ACCOUNTING_SHEET_NAME, rows=2000, cols=6)
+        ws.update(
+            range_name="A1:F1",
+            values=[["Date", "Type", "Item_ID", "Amount", "Note", "Status"]],
+        )
+        return ws
+
+
+def add_expense(
+    amount: str,
+    exp_type: str = "anzeige",
+    item_id: str = "",
+    note: str = "",
+    status: str = "",
+) -> bool:
+    """
+    Витрата на оголошення / буст / закупку.
+    Type: anzeige | boost | einkauf | sonstiges
+    """
+    try:
+        ws = _get_accounting_sheet()
+        ws.append_row(
+            [
+                date.today().isoformat(),
+                exp_type,
+                item_id,
+                amount,
+                note,
+                status,
+            ],
+            value_input_option="USER_ENTERED",
+        )
+        return True
+    except Exception as e:
+        logger.error(f"add_expense error: {e}")
+        return False
+
+
+def list_recent_expenses(limit: int = 15) -> list[dict]:
+    try:
+        ws = _get_accounting_sheet()
+        rows = ws.get_all_values()
+        out = []
+        for row in rows[1:][-limit:][::-1]:
+            padded = row + [""] * 6
+            out.append({
+                "date": padded[0],
+                "type": padded[1],
+                "item_id": padded[2],
+                "amount": padded[3],
+                "note": padded[4],
+                "status": padded[5],
+            })
+        return out
+    except Exception as e:
+        logger.error(f"list_recent_expenses error: {e}")
+        return []
+
