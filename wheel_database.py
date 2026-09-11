@@ -1232,6 +1232,49 @@ def format_car_search_report(query: str, found: list[WheelSpec], is_exact: bool 
         )
     lines  = [header]
 
+    # ── Спочатку — що вже є на складі ────────────────────────────────────────
+    # Перевіряємо КОЖЕН знайдений варіант авто ОКРЕМО (а не зливаємо PCD/ET
+    # усіх кандидатів разом — інакше для авто з різним PCD/ET результат виходить
+    # безглуздим: PCD береться від першого кандидата, а діапазон ET — від усіх
+    # одразу, тож можна пропустити диски, що підходять іншому кандидату, або
+    # навпаки показати такі, що не підходять жодному).
+    seen_ids: set[str] = set()
+    stock_lines: list[str] = []
+    try:
+        from sheets import find_felgen_for_car
+        for spec in found:
+            felgen = find_felgen_for_car(spec.pcd, spec.et_min, spec.et_max, spec.zoll)
+            for f in felgen:
+                fid = str(f.get("ID", "?"))
+                if fid in seen_ids:
+                    continue
+                seen_ids.add(fid)
+                reifen = f.get("Reifen", "")
+                modell = f.get("Modell", "")
+                grosse = f.get("Größe", "")
+                pcd_f  = f.get("PCD", "")
+                et_f   = f.get("ET", "")
+                zoll_f = f.get("Zoll", "")
+                dia_f  = f.get("DIA", "")
+                preis  = f.get("Preis", "")
+                is_grau = f.get("_status_norm") == "grau"
+                icon = "🩶" if is_grau else "🔸"
+                stock_lines.append(
+                    f"{icon} *#{fid}* {reifen} {modell} _(підходить {spec.model})_\n"
+                    f"   {grosse} | {pcd_f} ET{et_f} R{zoll_f}"
+                    + (f" DIA {dia_f}" if dia_f else "")
+                    + (f" | 💶 {preis}" if preis else "")
+                    + (" | _сірий, уточни в мене_" if is_grau else "")
+                )
+    except Exception:
+        pass
+
+    if stock_lines:
+        lines.append("✅ *Є на складі:*")
+        lines.extend(stock_lines)
+        lines.append("")  # порожній рядок-роздільник перед загальною базою
+
+    # ── Далі — загальна довідка з бази підбору ───────────────────────────────
     for spec in found:
         zoll_str = ", ".join(f"R{z}" for z in spec.zoll)
         dia_str  = f" | DIA {spec.dia}" if spec.dia else ""
@@ -1253,36 +1296,6 @@ def format_car_search_report(query: str, found: list[WheelSpec], is_exact: bool 
         f"\n💡 *Перевір свій диск:*\n"
         f"`/fitment {first.pcd} ET{example_et} {example_z}`"
     )
-
-    # ── Диски зі складу ──────────────────────────────────────────────────────
-    try:
-        from sheets import find_felgen_for_car
-        all_zoll: set[int] = set()
-        et_min_all = min(s.et_min for s in found)
-        et_max_all = max(s.et_max for s in found)
-        for s in found:
-            all_zoll.update(s.zoll)
-        felgen = find_felgen_for_car(first.pcd, et_min_all, et_max_all, sorted(all_zoll))
-        if felgen:
-            lines.append("\n\n🔩 *Диски зі складу що підходять:*")
-            for f in felgen:
-                fid    = f.get("ID", "?")
-                reifen = f.get("Reifen", "")
-                modell = f.get("Modell", "")
-                grosse = f.get("Größe", f.get("Größe", ""))
-                pcd_f  = f.get("PCD", "")
-                et_f   = f.get("ET", "")
-                zoll_f = f.get("Zoll", "")
-                dia_f  = f.get("DIA", "")
-                preis  = f.get("Preis", "")
-                lines.append(
-                    f"🔸 *#{fid}* {reifen} {modell}\n"
-                    f"   {grosse} | {pcd_f} ET{et_f} R{zoll_f}"
-                    + (f" DIA {dia_f}" if dia_f else "")
-                    + (f" | 💶 {preis}" if preis else "")
-                )
-    except Exception as _e:
-        pass
 
     lines.append("\n_Завжди перевіряй на wheel\\-size\\.com_")
     return "\n".join(lines)

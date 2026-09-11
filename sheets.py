@@ -1,7 +1,9 @@
 from __future__ import annotations
 import logging
+import math
 import re
 import gspread
+from rapidfuzz import fuzz
 from typing import Optional
 from google.oauth2.service_account import Credentials
 from config import (
@@ -49,6 +51,24 @@ def join_grosse(size: str, felgentyp: str) -> str:
     if size and felgentyp:
         return f"{size} {felgentyp}"
     return size or felgentyp
+
+
+def join_felgen_grosse(width: str, zoll: str) -> str:
+    """
+    Збирає розмір диска у форматі "6.5J x 16" (ширина обода "x" діаметр
+    у дюймах) — саме так, як прийнято позначати розмір диска, на відміну
+    від join_grosse() (шини, розмір без "x": "195/60 R15C").
+
+    width: ширина обода, як ввів користувач/розпізнав vision — очікується
+           вже з літерою "J" (напр. "6.5J"), поле підписане в UI як
+           "Ширина (7J)" саме для цього.
+    zoll:  діаметр у дюймах, напр. "16".
+    """
+    width = (width or "").strip()
+    zoll = (zoll or "").strip()
+    if width and zoll:
+        return f"{width} x {zoll}"
+    return width or zoll
 
 
 # ── Google Sheets клієнт ──────────────────────────────────────────────────────
@@ -110,7 +130,7 @@ def _normalize_row(row: dict) -> dict:
         return ""
 
     raw_size    = pick("Größe", "Grosse", "Groesse", "Розмір")
-    raw_felgtyp = pick("Felgentyp", "RType")
+    raw_felgtyp = pick("Felgentyp", "RType", "Zoll")
 
     if raw_size and not raw_felgtyp:
         raw_size, raw_felgtyp = split_grosse(raw_size)
@@ -158,9 +178,31 @@ def get_next_id(sheet: gspread.Worksheet) -> str:
 
 # ── Запис ─────────────────────────────────────────────────────────────────────
 
-def _is_komplett(vision_data: dict) -> bool:
-    """True якщо vision_data містить дані диска → це комплект шина+диск."""
-    return any(vision_data.get(k) for k in ("pcd", "et", "zoll", "dia", "felgen_marke", "felgen_grosse"))
+def _append_row_no_autodetect(sheet: gspread.Worksheet, row: list) -> None:
+    """
+    sheet.append_row(row) БЕЗ явного table_range дозволяє Google Sheets API
+    самому "вгадувати" межі таблиці, скануючи вміст листа — і якщо десь у
+    даних трапляється щось незвичне (порожні перші колонки в частині рядків,
+    сирі дані далеко праворуч тощо), API інколи вирішує, що "таблиця"
+    починається не з колонки A, і дописує новий рядок ЗІ ЗСУВОМ управо.
+    Те, що масив `row` в Python вже побудований "від колонки A", тут не
+    рятує — це не впливає на те, куди API вирішить його вставити.
+
+    Тому визначаємо номер наступного порожнього рядка САМІ і пишемо через
+    update() у явно вказаний діапазон — жодного авто-визначення таблиці.
+    """
+    next_row = len(sheet.get_all_values()) + 1
+    end_col_a1 = gspread.utils.rowcol_to_a1(1, len(row))
+    end_col_letters = "".join(ch for ch in end_col_a1 if ch.isalpha())
+    cell_range = f"A{next_row}:{end_col_letters}{next_row}"
+    # ВАЖЛИВО: іменовані аргументи, а не позиційні! У gspread 5.x сигнатура була
+    # update(range_name, values, ...), а в gspread 6.x її ПОМІНЯЛИ МІСЦЯМИ на
+    # update(values, range_name, ...) — breaking change. Позиційний виклик
+    # sheet.update(cell_range, [row], ...) в gspread 6.x підставляв рядок з
+    # діапазоном туди, де очікувались значення, а масив даних — туди, де
+    # очікувався діапазон, що й спричиняло той самий зсув колонок, тільки з
+    # іншої причини. Іменовані kwargs однакові в обох версіях бібліотеки.
+    sheet.update(range_name=cell_range, values=[row], value_input_option="USER_ENTERED")
 
 
 def add_felgen(
@@ -174,8 +216,6 @@ def add_felgen(
     try:
         client = _get_client()
         sheet  = client.open_by_key(GOOGLE_SHEETS_ID).worksheet(FELGEN_SHEET_NAME)
-
-        next_row = len(sheet.col_values(FCOL_ID)) + 1
 
         values_by_col = {
             FCOL_ID:         felgen_id,
@@ -191,17 +231,14 @@ def add_felgen(
             FCOL_LOECHER:    felgen_data.get("loecher")       or "",
         }
 
-        min_col, max_col = min(values_by_col), max(values_by_col)
-        row = [values_by_col.get(col, "") for col in range(min_col, max_col + 1)]
-
-        start_a1 = gspread.utils.rowcol_to_a1(next_row, min_col)
-        end_a1   = gspread.utils.rowcol_to_a1(next_row, max_col)
-        sheet.update(
-            f"{start_a1}:{end_a1}",
-            [row],
-            value_input_option="USER_ENTERED",
-        )
-        logger.info(f"Added felgen {felgen_id} to '{FELGEN_SHEET_NAME}' row {next_row} | pcd={felgen_data.get('pcd')!r}")
+        # Повний рядок від колонки A. Пишемо через _append_row_no_autodetect
+        # (явний діапазон), а НЕ sheet.append_row() — той дозволяв Sheets API
+        # самому вгадувати стартову колонку "таблиці" і при певних збігах
+        # зсував запис управо (див. докстрінг _append_row_no_autodetect).
+        max_col = max(values_by_col)
+        row = [values_by_col.get(col, "") for col in range(1, max_col + 1)]
+        _append_row_no_autodetect(sheet, row)
+        logger.info(f"Added felgen {felgen_id} to '{FELGEN_SHEET_NAME}' | pcd={felgen_data.get('pcd')!r}")
     except Exception as e:
         logger.error(f"add_felgen error: {e}")
 
@@ -218,8 +255,6 @@ def add_tire(vision_data: dict, price: str, set_count: str, tire_id: str | None 
     if raw_grosse and not raw_felgtyp:
         raw_grosse, raw_felgtyp = split_grosse(raw_grosse)
 
-    next_row = len(sheet.col_values(COL_ID)) + 1
-
     values_by_col = {
         COL_ID:           tire_id,
         COL_MARKE:        vision_data.get("marke")     or "",
@@ -230,6 +265,8 @@ def add_tire(vision_data: dict, price: str, set_count: str, tire_id: str | None 
         COL_SAISON:       vision_data.get("saison")    or "",
         COL_SET:          set_count,
         COL_DURCHSCHNITT: vision_data.get("profil_mm") or "",
+        COL_BELASTUNG:    vision_data.get("belastung") or "",
+        COL_GESCHW:       vision_data.get("geschw")    or "",
         COL_FELGEN:       "",
         COL_COMMENT:      vision_data.get("zustand")   or "",
         COL_EINKAUF_PR:   "",
@@ -237,29 +274,77 @@ def add_tire(vision_data: dict, price: str, set_count: str, tire_id: str | None 
         COL_CLIENT:       "",
     }
 
-    min_col, max_col = min(values_by_col), max(values_by_col)
-    row = [values_by_col.get(col, "") for col in range(min_col, max_col + 1)]
+    # Повний рядок від колонки A, запис через явний діапазон
+    # (див. докстрінг _append_row_no_autodetect — чому не append_row()).
+    max_col = max(values_by_col)
+    row = [values_by_col.get(col, "") for col in range(1, max_col + 1)]
+    _append_row_no_autodetect(sheet, row)
+    logger.info(f"Added tire {tire_id} | grosse={raw_grosse!r} felgentyp={raw_felgtyp!r}")
 
-    start_a1 = gspread.utils.rowcol_to_a1(next_row, min_col)
-    end_a1   = gspread.utils.rowcol_to_a1(next_row, max_col)
-    sheet.update(
-        f"{start_a1}:{end_a1}",
-        [row],
-        value_input_option="USER_ENTERED",
-    )
-    logger.info(f"Added tire {tire_id} row {next_row} | grosse={raw_grosse!r} felgentyp={raw_felgtyp!r}")
-
-    if _is_komplett(vision_data):
-        logger.info(f"Komplett detected for {tire_id} — saving felgen to 'Диски'")
-        add_felgen(
-            felgen_data=vision_data,
-            price=price,
-            set_count=set_count,
-            felgen_id=tire_id,
-            comment=vision_data.get("zustand") or "",
-        )
+    # ПРИМІТКА: раніше тут був автовиклик add_felgen(), якщо _is_komplett(vision_data)
+    # повертав True. Це дублювало запис у "Диски" — bot.py (гілка item_type ==
+    # "komplett") і так явно викликає add_felgen() з правильними felge-даними одразу
+    # після add_tire(). Два виклики з однаковим felgen_id = два рядки з тим самим ID
+    # у "Диски", і get_felgen_by_id()/пошук могли підхопити невірний (перший,
+    # неповний) рядок — звідси "губилися" дані/індекс диска в комплекті. Створення
+    # рядка в "Диски" для komplett тепер відповідальність виключно виклику в bot.py.
 
     return tire_id
+
+
+# ── Оновлення окремих полів (для /scan) ────────────────────────────────────────
+
+_FIELD_COL_MAP: dict[str, int] = {
+    "marke":         COL_MARKE,
+    "modell":        COL_MODELL,
+    "grosse":        COL_GROSSE,
+    "felgentyp":     COL_FELGENTYP,
+    "dot":           COL_DOT,
+    "saison":        COL_SAISON,
+    "set":           COL_SET,
+    "profil_mm":     COL_DURCHSCHNITT,
+    "felgen":        COL_FELGEN,
+    "comment":       COL_COMMENT,
+    "einkaufspreis": COL_EINKAUF_PR,
+    "preis":         COL_PREIS,
+    "client":        COL_CLIENT,
+    "belastung":     COL_BELASTUNG,
+    "geschw":        COL_GESCHW,
+}
+
+
+def update_tire_fields(tire_id: str, updates: dict) -> bool:
+    """
+    Оновлює вибрані поля ІСНУЮЧОГО запису шини в Tires за ID —
+    змінює тільки передані колонки, решта рядка лишається без змін.
+    Використовується у /scan, коли ID вже є в базі і бракує лише
+    кількох полів (напр. ціни чи профілю).
+
+    updates: dict з ключами як у _FIELD_COL_MAP
+             (напр. {"preis": "140", "profil_mm": "6.5"}).
+    Порожні/None значення пропускаються. Повертає True при успіху.
+    """
+    try:
+        sheet = _get_sheet()
+        numeric = tire_id.lstrip("0") or "0"
+        cell = sheet.find(tire_id, in_column=COL_ID) or sheet.find(numeric, in_column=COL_ID)
+        if not cell:
+            logger.warning(f"update_tire_fields: ID {tire_id} не знайдено в Tires")
+            return False
+
+        for field, value in updates.items():
+            col = _FIELD_COL_MAP.get(field)
+            if not col or value in (None, ""):
+                continue
+            if field == "preis" and not str(value).rstrip().endswith("€"):
+                value = f"{value},00€"
+            sheet.update_cell(cell.row, col, value)
+
+        logger.info(f"update_tire_fields: {tire_id} ← {list(updates.keys())}")
+        return True
+    except Exception as e:
+        logger.error(f"update_tire_fields error: {e}")
+        return False
 
 
 # ── Читання ───────────────────────────────────────────────────────────────────
@@ -353,27 +438,480 @@ def get_tire_by_id(tire_id: str) -> Optional[dict]:
         return combined
 
 
-def search_tires(query: str) -> list[dict]:
-    """Пошук шин за маркою, моделлю, розміром, типом обода або ID."""
+
+# Мапінг українських/розмовних слів → значення в таблиці
+_SAISON_ALIASES: dict[str, str] = {
+    "зима":     "winter",
+    "зимові":   "winter",
+    "зимова":   "winter",
+    "winter":   "winter",
+    "літо":     "sommer",
+    "літні":    "sommer",
+    "літня":    "sommer",
+    "sommer":   "sommer",
+    "summer":   "sommer",
+    "всесезон": "ganzjahres",
+    "всесезонні": "ganzjahres",
+    "ganzjahres": "ganzjahres",
+    "all season": "ganzjahres",
+    "allseason":  "ganzjahres",
+}
+
+_STATUS_ALIASES: dict[str, str] = {
+    "продано":   "verkauft",
+    "sold":      "verkauft",
+    "verkauft":  "verkauft",
+    "склад":     "lager",
+    "lager":     "lager",
+    "available": "lager",
+    "сірий":     "grau",
+    "сіре":      "grau",
+    "сірі":      "grau",
+    "grau":      "grau",
+}
+
+
+def find_size_brand_matches(item_type: str, marke: str, size_full: str, exclude_id: str | None = None) -> list[dict]:
+    """
+    Попередження про дублікати ("сірий статус"): шукає серед лотів, які ще
+    НЕ продані (Tires — для reifen/komplett, Диски — для felge), ті що
+    збігаються за маркою + повним розміром. Продані (verkauft) ігноруються
+    повністю — вони більше не "зайняті" в цьому розмірі.
+    Повертає [{"id":.., "status":"lager"/"grau"}], спочатку lager, потім grau
+    (щоб було видно: чи вже є щось активне для продажу, чи тільки резерв).
+    """
+    marke_n = (marke or "").strip().lower()
+    size_n  = (size_full or "").strip().lower().replace(" ", "")
+    if not marke_n or not size_n:
+        return []
+
+    matches: list[dict] = []
+    try:
+        if item_type == "felge":
+            sheet = _get_client().open_by_key(GOOGLE_SHEETS_ID).worksheet(FELGEN_SHEET_NAME)
+            for raw in _safe_get_all_rows(sheet):
+                r = _normalize_felgen_row(raw)
+                if not r["id"] or r["id"] == exclude_id:
+                    continue
+                r_status = _STATUS_ALIASES.get(r["status"].strip().lower(), "")
+                if r_status == "verkauft":
+                    continue
+                r_size = r["grosse"].strip().lower().replace(" ", "")
+                if r["marke"].strip().lower() == marke_n and r_size == size_n:
+                    matches.append({"id": r["id"], "status": r_status or "lager"})
+        else:
+            sheet = _get_sheet()
+            for raw in _safe_get_all_rows(sheet):
+                r = _normalize_row(raw)
+                if not r["id"] or r["id"] == exclude_id:
+                    continue
+                r_status = _STATUS_ALIASES.get(r["status"].strip().lower(), "")
+                if r_status == "verkauft":
+                    continue
+                r_size = f"{r['grosse']}{r['felgentyp']}".strip().lower().replace(" ", "")
+                if r["marke"].strip().lower() == marke_n and r_size == size_n:
+                    matches.append({"id": r["id"], "status": r_status or "lager"})
+    except Exception as e:
+        logger.error(f"find_size_brand_matches error: {e}")
+        return []
+
+    matches.sort(key=lambda m: 0 if m["status"] == "lager" else 1)
+    return matches
+
+
+def set_status(item_id: str, status: str) -> bool:
+    """
+    Пише статус в Tires і/або Диски за ID.
+
+    "Комплект" визначається НЕ прапорцем item_type від викликаючого коду
+    (той може бути застарілим, невідомим або просто не переданим — тоді
+    синхронізація тихо ламається), а фактичною наявністю цього ID в обох
+    листах одночасно. Якщо ID є і в Tires, і в Диски — це комплект, і статус
+    пишеться в обидва листи. Якщо тільки в одному — тільки туди.
+    """
+    numeric = item_id.lstrip("0") or "0"
+    wrote_any = False
+
     try:
         sheet = _get_sheet()
-        all_rows = _safe_get_all_rows(sheet)
-        q = query.strip().lower()
-        results = []
-        for row in all_rows:
-            searchable = " ".join([
-                str(row.get("Marke",     "")),
-                str(row.get("Modell",    "")),
-                str(row.get("Größe",     "") or row.get("Grosse", "")),
-                str(row.get("Felgentyp", "")),
-                str(row.get("ID",        "")),
-            ]).lower()
-            if q in searchable:
-                results.append(_normalize_row(row))
-        return results
+        cell = sheet.find(item_id, in_column=COL_ID) or sheet.find(numeric, in_column=COL_ID)
+        if cell:
+            sheet.update_cell(cell.row, COL_STATUS, status)
+            wrote_any = True
     except Exception as e:
-        logger.error(f"search_tires error: {e}")
-        return []
+        logger.error(f"set_status (Tires) error: {e}")
+
+    try:
+        felgen_sheet = _get_client().open_by_key(GOOGLE_SHEETS_ID).worksheet(FELGEN_SHEET_NAME)
+        cell = felgen_sheet.find(item_id, in_column=FCOL_ID) or felgen_sheet.find(numeric, in_column=FCOL_ID)
+        if cell:
+            felgen_sheet.update_cell(cell.row, FCOL_STATUS, status)
+            wrote_any = True
+    except Exception as e:
+        logger.error(f"set_status (Диски) error: {e}")
+
+    if not wrote_any:
+        logger.warning(f"set_status: ID {item_id} не знайдено ні в Tires, ні в Диски")
+    return wrote_any
+
+
+# Кирилічні літери, які на вигляд ідентичні латинським і часто потрапляють
+# у запит просто тому, що людина набирає на українській розкладці, а автозаміна/
+# звичка руки підставляє кирилицю замість латиниці: "16с" замість "16c",
+# "р16" замість "r16" і т.д. Без цієї нормалізації такі токени ніколи не
+# збігаються з даними (де завжди латиниця), і мовчки випадають з пошуку.
+_CYRILLIC_TO_LATIN = str.maketrans({
+    "а": "a", "е": "e", "о": "o", "р": "r", "с": "c", "у": "y", "х": "x",
+    "А": "a", "Е": "e", "О": "o", "Р": "r", "С": "c", "У": "y", "Х": "x",
+})
+
+
+def _norm_size(s: str) -> str:
+    """
+    Прибирає пробіли навколо '/' і між 'r' та числом, щоб порівняння розміру
+    не залежало від того, як саме його надрукували в таблиці чи в запиті:
+    '225 / 45 R 17', '225/45 R17', '225/45R17' — все стає '225/45 r17'.
+    Також зводить кирилічні гомогліфи до латиниці (див. _CYRILLIC_TO_LATIN).
+    """
+    s = s.lower()
+    s = s.translate(_CYRILLIC_TO_LATIN)
+    s = re.sub(r"\s*/\s*", "/", s)      # "225 / 45" → "225/45"
+    s = re.sub(r"r\s+(\d)", r"r\1", s)  # "r 17"     → "r17"
+    return s
+
+
+def _row_searchable_tires(row: dict) -> str:
+    """Збирає пошуковий рядок із сирого рядка таблиці Tires.
+
+    Включає і окремі поля (grosse, felgentyp), і склеєний варіант
+    '195/60 r16c' — щоб запит типу 'R16C' або '195/60R16C' знаходився
+    незалежно від того, як дані розкладені по колонках.
+    """
+    grosse = (
+        row.get("Größe") or row.get("Grosse") or row.get("Groesse") or
+        row.get("Розмір") or ""
+    )
+    felgtyp = row.get("Felgentyp") or row.get("RType") or row.get("Zoll") or ""
+    joined = f"{grosse} {felgtyp}".strip()  # "195/60 R16C" або "195/60R16C"
+    return _norm_size(" ".join([
+        str(row.get("ID",      "")),
+        str(row.get("Marke",   "") or row.get("Марка",  "")),
+        str(row.get("Modell",  "") or row.get("Модель", "")),
+        str(grosse),
+        str(felgtyp),
+        str(joined),
+        str(row.get("Saison",  "") or row.get("Сезон",  "")),
+        str(row.get("Status",  "") or row.get("Статус", "")),
+    ]))
+
+
+def _row_searchable_felgen(row: dict) -> str:
+    """Збирає пошуковий рядок із сирого рядка таблиці Диски."""
+    return _norm_size(" ".join([
+        str(row.get("ID",     "")),
+        str(row.get("Marke",  "") or row.get("Марка",  "")),
+        str(row.get("Modell", "") or row.get("Модель", "")),
+        str(row.get("Größe",  "") or row.get("Grosse", "") or row.get("Breite", "")),
+        str(row.get("PCD",    "")),
+        str(row.get("Zoll",   "")),
+        str(row.get("ET",     "")),
+        str(row.get("Status", "") or row.get("Статус", "")),
+    ]))
+
+
+def _normalize_felgen_row(row: dict) -> dict:
+    """Нормалізує сирий рядок із листа Диски у внутрішній формат."""
+    def pick(*keys: str) -> str:
+        for k in keys:
+            v = row.get(k, "")
+            if v and str(v).strip():
+                return str(v).strip()
+        return ""
+    return {
+        "id":            pick("ID"),
+        "status":        pick("Status", "Статус"),
+        "marke":         pick("Marke", "Марка"),
+        "modell":        pick("Modell", "Модель"),
+        "grosse":        pick("Größe", "Grosse", "Breite"),
+        "pcd":           pick("PCD"),
+        "et":            pick("ET"),
+        "zoll":          pick("Zoll"),
+        "dia":           pick("DIA", "Dia"),
+        "loecher":       pick("Löcher", "Loecher", "Locher"),
+        "set":           pick("Set", "Menge", "Кількість"),
+        "einkaufspreis": pick("Einkaufspreis", "Закупка"),
+        "preis":         pick("Verkaufspreis", "Preis", "Ціна"),
+        "item_type":     "felgen",
+        "saison":        "",   # дисків сезону нема — для сумісності з ботом
+    }
+
+
+def _normalize_query_token(t: str) -> str:
+    """
+    Нормалізує один токен запиту:
+    - нижній регістр
+    - видаляє зайві крапки і пробіли
+    - 'r 16' → 'r16', 'r16c' → 'r16c' (без змін)
+    """
+    return t.strip().lower()
+
+
+def _expand_query(q_raw: str) -> list[str]:
+    """
+    Розбиває сирий запит на токени з урахуванням:
+    - пробілів, ком, крапок з комою → роздільники
+    - слеш (/) — НЕ роздільник (225/55 — єдиний токен)
+    - 'R16C' поруч з числом без пробілу: '195/55R16' → ['195/55', 'r16']
+    - 'R 16' з пробілом → 'r16' (склеюємо R + число)
+
+    Повертає список токенів у нижньому регістрі.
+    """
+    # 1. Нижній регістр, прибираємо зайві крапки/коми як роздільники,
+    #    і той самий "/"/"r"-нормалайзер, що й на боці даних —
+    #    щоб '225 / 45 R 17' і '225/45R17' розбивались однаково.
+    raw = _norm_size(q_raw.strip())
+
+    # 2. Спліт по пробілах, комах, крапках з комою (але НЕ по '/')
+    parts = [p for p in re.split(r"[\s,;]+", raw) if p]
+
+    tokens: list[str] = []
+    i = 0
+    while i < len(parts):
+        p = parts[i]
+
+        # Склеюємо "r" + "16" або "r" + "16c" якщо йдуть підряд
+        if re.fullmatch(r"r", p) and i + 1 < len(parts) and re.fullmatch(r"\d{2,3}[a-z]?", parts[i + 1]):
+            tokens.append(p + parts[i + 1])
+            i += 2
+            continue
+
+        # Розбиваємо "195/55r16" або "195/55r16c" на два токени
+        m = re.fullmatch(r"(\d{3}/\d{2})(r\d{2,3}[a-z]*)", p)
+        if m:
+            tokens.append(m.group(1))   # 195/55
+            tokens.append(m.group(2))   # r16c
+            i += 1
+            continue
+
+        tokens.append(p)
+        i += 1
+
+    return tokens
+
+
+# ── Нечіткий (fuzzy) пошук по токенах ───────────────────────────────────────
+# Мінімальний score, нижче якого текстовий (fuzzy) токен вважається взагалі
+# не знайденим. Стосується ТІЛЬКИ буквених токенів (бренд/модель/сезон) —
+# див. _token_match_score.
+_MIN_TOKEN_SCORE = 60
+
+_DIGIT_RE   = re.compile(r"\d")
+_R_DIAM_RE  = re.compile(r"^r(\d{2,3}[a-z]*)$")
+
+
+def _token_variants(token: str) -> list[str]:
+    """
+    Еквівалентні форми одного й того самого числового токена — не fuzzy,
+    а точні альтернативи запису. Наприклад "r16" → ["r16", "16"], бо диски
+    в таблиці іноді записані без літери 'R' у відповідній колонці.
+    """
+    variants = [token]
+    m = _R_DIAM_RE.match(token)
+    if m:
+        variants.append(m.group(1))
+    return variants
+
+
+def _token_match_score(token: str, searchable: str) -> float:
+    """
+    Наскільки добре token знайдений у searchable: 0..100.
+
+    Токени з цифрами (розмір "195/60", діаметр "r16", PCD, ET, DOT, ID) —
+    ЛИШЕ точний підрядок (з урахуванням еквівалентних форм типу "r16"/"16").
+    Жодного fuzzy для чисел: R16 і R15, 195/60 і 195/65 — це РІЗНІ товари,
+    близький rapidfuzz-збіг між ними неприпустимий для складу шин.
+
+    Текстові токени (бренд, модель, сезон) — fuzzy proti кожного слова
+    в searchable (rapidfuzz.partial_ratio), толерантно до одруків
+    ("контіненталь" → "continental").
+    """
+    if not token:
+        return 0.0
+    if _DIGIT_RE.search(token):
+        for v in _token_variants(token):
+            if v in searchable:
+                return 100.0
+        return 0.0
+    if token in searchable:
+        return 100.0
+    words = searchable.split()
+    if not words:
+        return 0.0
+    return max(fuzz.partial_ratio(token, w) for w in words)
+
+
+def _min_matched_required(tokens: list[str]) -> int:
+    """
+    Скільки токенів запиту МІНІМУМ мають збігтись, щоб рядок узагалі
+    потрапив у видачу. Раніше вистачало matched >= 1 — через це запит
+    із 3 токенів розміру ("205 65 16") показував будь-який рядок, де
+    випадково знайшовся хоча б один "205" чи "65" (в ціні, ID, PCD...),
+    навіть якщо решта розміру геть інша. Тепер вимагаємо, щоб збіглась
+    БІЛЬШІСТЬ токенів запиту — це не заважає одруко-толерантному пошуку
+    (для запиту з 1-2 токенів поріг лишається 1), але відсікає сміття
+    для багатотокенних запитів на кшталт повного розміру шини.
+    """
+    if not tokens:
+        return 0
+    return max(1, math.ceil(len(tokens) / 2))
+
+
+def _row_match(tokens: list[str], searchable: str) -> tuple[bool, float, int]:
+    """
+    Оцінює рядок таблиці проти списку токенів запиту.
+    Повертає (full_match, total_score, matched_count):
+      full_match    — чи знайдені ВСІ токени (з урахуванням fuzzy-порогу)
+      total_score   — сума score по токенах (для ранжування)
+      matched_count — скільки токенів знайдено хоча б частково
+    """
+    total = 0.0
+    matched = 0
+    for t in tokens:
+        s = _token_match_score(t, searchable)
+        if s >= _MIN_TOKEN_SCORE:
+            matched += 1
+            total += s
+    full_match = matched == len(tokens) and len(tokens) > 0
+    return full_match, total, matched
+
+
+_OUT_OF_STOCK_PHRASES = (
+    "немає на складі",
+    "нема на складі",
+    "нема в наявності",
+    "немає в наявності",
+    "не в наявності",
+    "no stock",
+    "out of stock",
+    "sold out",
+)
+
+
+def _is_unavailable(norm_row: dict) -> bool:
+    """
+    True, якщо лот не варто показувати у видачі пошуку: вже проданий
+    (Status → verkauft), або в коментарі прямо написано, що його нема на
+    складі (напр. "Немає на складі" — вручну проставлена нотатка, окрема
+    від офіційного статусу).
+    """
+    status_norm = _STATUS_ALIASES.get(str(norm_row.get("status", "")).strip().lower(), "")
+    if status_norm == "verkauft":
+        return True
+    comment = str(norm_row.get("comment", "")).strip().lower()
+    if comment and any(phrase in comment for phrase in _OUT_OF_STOCK_PHRASES):
+        return True
+    return False
+
+
+def search_tires(query: str) -> list[dict]:
+    """
+    Пошук по складу: шукає одночасно в Tires і Диски.
+    Підтримує: марку, модель, розмір (225/55, R17, R16C), ID, сезон (зима/літо),
+    PCD, ET, Zoll для дисків.
+
+    Нечіткий: якщо не всі частини запиту знайдені в рядку буквально (одруки,
+    інший формат запису розміру тощо), рядок все одно потрапляє в результат —
+    але нижче, ніж повні збіги. Результат відсортований: спочатку рядки, де
+    знайшлись ВСІ токени запиту (за спаданням якості збігу), потім часткові
+    збіги (за спаданням кількості й якості знайдених токенів).
+
+    Залишена під старою назвою для зворотної сумісності з bot.py.
+    """
+    q_raw = query.strip().lower()
+
+    # Розкладаємо запит на токени з розумним розбиттям
+    tokens = _expand_query(q_raw)
+
+    # Підміна сезонних аліасів на німецькі значення
+    normalized_tokens: list[str] = []
+    for t in tokens:
+        normalized_tokens.append(_SAISON_ALIASES.get(t, _STATUS_ALIASES.get(t, t)))
+
+    seen_ids: set[str] = set()
+    direct_results: list[dict] = []
+    # (full_match, total_score, matched_count, dict) — сортуємо перед поверненням
+    scored_results: list[tuple[bool, float, int, dict]] = []
+    min_matched = _min_matched_required(normalized_tokens)
+
+    # ── 0. Прямий пошук за ID ────────────────────────────────────────────────
+    # Гарантований збіг за номером, незалежно від того, наскільки повно чи
+    # акуратно заповнені решта полів рядка (напр. позиції, додані вручну
+    # в таблицю, а не через бота). Завжди йде першим у результатах.
+    raw_id_query = query.strip().lstrip("#")
+    if raw_id_query.isdigit():
+        tire_id = raw_id_query.zfill(4)
+        try:
+            direct = get_tire_by_id(tire_id)
+            if direct and direct.get("id") not in seen_ids:
+                seen_ids.add(direct.get("id"))
+                direct_results.append(direct)
+        except Exception as e:
+            logger.error(f"search_tires (прямий ID {tire_id}): {e}", exc_info=True)
+
+    # ── 1. Шукаємо в Tires ───────────────────────────────────────────────────
+    try:
+        sheet = _get_sheet()
+        tires_rows = _safe_get_all_rows(sheet)
+        for row in tires_rows:
+            searchable = _row_searchable_tires(row)
+            full_match, total, matched = _row_match(normalized_tokens, searchable)
+            if matched < min_matched:
+                continue
+            norm = _normalize_row(row)
+            rid = norm.get("id", "")
+            if rid in seen_ids:
+                continue
+            if _is_unavailable(norm):
+                continue
+            seen_ids.add(rid)
+            scored_results.append((full_match, total, matched, norm))
+    except Exception as e:
+        logger.error(f"search_tires (Tires): {e}", exc_info=True)
+
+    # ── 2. Шукаємо в Диски ───────────────────────────────────────────────────
+    # Пропускаємо якщо запит суто сезонний (зима/літо) — дисків це не стосується
+    season_only = all(t in _SAISON_ALIASES.values() for t in normalized_tokens)
+    if not season_only:
+        try:
+            client = _get_client()
+            felgen_sheet = client.open_by_key(GOOGLE_SHEETS_ID).worksheet(FELGEN_SHEET_NAME)
+            felgen_rows = _safe_get_all_rows(felgen_sheet)
+            for row in felgen_rows:
+                searchable = _row_searchable_felgen(row)
+                full_match, total, matched = _row_match(normalized_tokens, searchable)
+                if matched < min_matched:
+                    continue
+                norm = _normalize_felgen_row(row)
+                rid = norm.get("id", "")
+                if rid in seen_ids:
+                    continue
+                if _is_unavailable(norm):
+                    continue
+                seen_ids.add(rid)
+                scored_results.append((full_match, total, matched, norm))
+        except Exception as e:
+            logger.error(f"search_tires (Диски): {e}", exc_info=True)
+
+    # Сортуємо: повні збіги перші (за спаданням score), потім часткові
+    # (за спаданням кількості знайдених токенів, тоді за score).
+    scored_results.sort(key=lambda r: (not r[0], -r[2], -r[1]))
+    results = direct_results + [r[3] for r in scored_results]
+
+    logger.info(
+        f"search_tires('{query}') → tokens={normalized_tokens} → "
+        f"{len(results)} results ({len(scored_results)} fuzzy-scored)"
+    )
+    return results
 
 
 def get_recent_tires(limit: int = 10) -> list[dict]:
@@ -385,6 +923,37 @@ def get_recent_tires(limit: int = 10) -> list[dict]:
     except Exception as e:
         logger.error(f"get_recent_tires error: {e}")
         return []
+
+
+def get_all_ids() -> list[str]:
+    """
+    Повертає ВСІ ID з Tires і Диски (нормалізовані до 4-значного формату,
+    напр. "82" → "0082"), без дублікатів, відсортовані. Використовується
+    для діагностики (ℹ️ Інфо) — на відміну від get_recent_tires не обрізає
+    список, показує геть усе, що є в базі.
+    """
+    ids: set[str] = set()
+
+    try:
+        sheet = _get_sheet()
+        for raw in sheet.col_values(COL_ID)[1:]:
+            raw = raw.strip()
+            if raw.isdigit():
+                ids.add(raw.zfill(4))
+    except Exception as e:
+        logger.error(f"get_all_ids (Tires) error: {e}")
+
+    try:
+        client = _get_client()
+        felgen_sheet = client.open_by_key(GOOGLE_SHEETS_ID).worksheet(FELGEN_SHEET_NAME)
+        for raw in felgen_sheet.col_values(FCOL_ID)[1:]:
+            raw = raw.strip()
+            if raw.isdigit():
+                ids.add(raw.zfill(4))
+    except Exception as e:
+        logger.error(f"get_all_ids (Диски) error: {e}")
+
+    return sorted(ids)
 
 
 # ── Диски ─────────────────────────────────────────────────────────────────────
@@ -447,11 +1016,19 @@ def get_felgen_stock() -> list[dict]:
 
 
 def find_felgen_for_car(pcd: str, et_min: int, et_max: int, zoll_list: list[int]) -> list[dict]:
-    """Фільтрує диски зі складу за PCD (точний збіг), ET (±5) та Zoll."""
+    """
+    Фільтрує диски зі складу за PCD (точний збіг), ET (±5) та Zoll.
+    Продані (verkauft) виключаються повністю — вони не "на складі".
+    Активні (lager) йдуть перед сірими (grau), щоб спочатку пропонувати
+    те, що вже готове до продажу, а не резерв.
+    """
     stock = get_felgen_stock()
     result = []
     for f in stock:
         if f.get("PCD", "").strip() != pcd:
+            continue
+        status_norm = _STATUS_ALIASES.get(str(f.get("Status", "") or f.get("Статус", "")).strip().lower(), "")
+        if status_norm == "verkauft":
             continue
         try:
             f_et = int(str(f.get("ET", "")).strip())
@@ -462,5 +1039,8 @@ def find_felgen_for_car(pcd: str, et_min: int, et_max: int, zoll_list: list[int]
         except (ValueError, TypeError):
             continue
         if et_min - 5 <= f_et <= et_max + 5 and f_zoll in zoll_list:
+            f = dict(f)
+            f["_status_norm"] = status_norm or "lager"
             result.append(f)
+    result.sort(key=lambda f: 0 if f["_status_norm"] == "lager" else 1)
     return result

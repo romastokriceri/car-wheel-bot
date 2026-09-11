@@ -18,13 +18,14 @@ SCOPES = [
     "https://www.googleapis.com/auth/drive",
 ]
 
-# Назви заголовків, прив'язані до позицій колонок з конфіга (а не до тексту
-# в рядку 1 самої таблиці). Передаються в get_all_records(expected_headers=...),
-# щоб gspread не намагався сам визначати унікальність заголовків — він просто
-# мапить ці фіксовані назви на колонки за позицією. Це усуває помилку
-# "the header row in the worksheet is not unique", яка виникає коли в Google
-# Sheets є дублікат або порожній заголовок у рядку 1.
-_EXPECTED_HEADERS_BY_COL = {
+# ВАЖЛИВО: gspread.get_all_records(expected_headers=...) НЕ підставляє ці
+# назви замість реального рядка 1 — він читає реальні заголовки з таблиці і
+# лише перевіряє, що кожен рядок з expected_headers вже є серед них. Якщо
+# текст у рядку 1 Google Sheets відрізняється (інша назва, регістр, порожня
+# клітинка, зсув колонки) — падає "unknown headers". Тому замість покладання
+# на текст заголовків у таблиці читаємо сирі значення (get_all_values) і самі
+# мапимо колонки за позицією з config.py (PCOL_*).
+_HEADERS_BY_COL = {
     PCOL_TIRE_ID:       "Tire_ID",
     PCOL_TYPE:          "Type",
     PCOL_CLOUDINARY_ID: "Cloudinary_ID",
@@ -35,14 +36,29 @@ _EXPECTED_HEADERS_BY_COL = {
 }
 
 
-def _expected_headers() -> list[str]:
+def _get_all_records_positional(sheet: gspread.Worksheet) -> list[dict]:
     """
-    Будує список заголовків за позицією колонки: ["", "Tire_ID", "Type", ...].
-    Колонка A (порожня/автонумерація рядків) отримує заголовок "" — gspread
-    очікує список довжиною = кількості колонок з даними, починаючи з A.
+    Заміна gspread.get_all_records(expected_headers=...), яка не залежить
+    від тексту в рядку 1 таблиці. Бере всі значення (values[0] — рядок
+    заголовків, ігнорується), і для кожного наступного рядка будує dict
+    {"Tire_ID": ..., "Type": ..., ...} за позиціями колонок з PCOL_*.
+    Порожні "хвостові" рядки (без Tire_ID) пропускаються.
     """
-    max_col = max(_EXPECTED_HEADERS_BY_COL)
-    return [_EXPECTED_HEADERS_BY_COL.get(col, "") for col in range(1, max_col + 1)]
+    values = sheet.get_all_values()
+    if len(values) <= 1:
+        return []
+
+    records = []
+    for row in values[1:]:  # пропускаємо рядок заголовків
+        record = {}
+        for col, name in _HEADERS_BY_COL.items():
+            idx = col - 1  # PCOL_* — 1-based номер колонки (A=1)
+            record[name] = row[idx] if idx < len(row) else ""
+        # пропускаємо повністю порожні рядки
+        if not record.get("Tire_ID"):
+            continue
+        records.append(record)
+    return records
 
 
 def _get_sheet() -> gspread.Worksheet:
@@ -83,17 +99,24 @@ def add_photo(tire_id: str, photo_type: str, url: str, index: int = 0) -> bool:
         sheet = _get_sheet()
         cloudinary_id = _cloudinary_id_from_url(url)
 
-        # 8 колонок: A(auto row#) пропускаємо — пишемо B..H
-        row = [""] * 8
-        row[PCOL_TIRE_ID - 1]       = tire_id
-        row[PCOL_TYPE - 1]          = photo_type
-        row[PCOL_CLOUDINARY_ID - 1] = cloudinary_id
-        row[PCOL_URL - 1]           = url
-        row[PCOL_UPLOADED_AT - 1]   = _now()
-        row[PCOL_USED_IN_POST - 1]  = "FALSE"
-        row[PCOL_INDEX - 1]         = index if photo_type == "gallery" else 0
+        # Пишемо починаючи з колонки B (PCOL_TIRE_ID=2).
+        # append_row + value_range_option вказує стартову колонку явно,
+        # щоб не покладатись на leading empty strings.
+        row = [
+            tire_id,                                  # B — Tire_ID
+            photo_type,                               # C — Type
+            cloudinary_id,                            # D — Cloudinary_ID
+            url,                                      # E — URL
+            _now(),                                   # F — Uploaded_At
+            "FALSE",                                  # G — Used_In_Post
+            index if photo_type == "gallery" else 0,  # H — Index
+        ]
 
-        sheet.append_row(row, value_input_option="USER_ENTERED")
+        # Записуємо в діапазон B:H поточного порожнього рядка
+        next_row = len(sheet.col_values(PCOL_TIRE_ID)) + 1
+        start_cell = f"B{next_row}"
+        end_cell   = f"H{next_row}"
+        sheet.update(f"{start_cell}:{end_cell}", [row], value_input_option="USER_ENTERED")
         logger.info(f"Photos sheet: added {photo_type} for {tire_id} (index={index})")
         return True
 
@@ -110,7 +133,7 @@ def get_photos(tire_id: str, photo_type: Optional[str] = None) -> list[dict]:
     """
     try:
         sheet = _get_sheet()
-        all_rows = sheet.get_all_records(expected_headers=_expected_headers())
+        all_rows = _get_all_records_positional(sheet)
 
         def match(r):
             if str(r.get("Tire_ID", "")).strip() != tire_id:
@@ -155,8 +178,8 @@ def mark_used_in_post(tire_id: str) -> bool:
     """Позначає всі gallery-фото товару як Used_In_Post = TRUE"""
     try:
         sheet = _get_sheet()
-        all_rows = sheet.get_all_records(expected_headers=_expected_headers())
-        # get_all_records повертає рядки починаючи з row 2
+        all_rows = _get_all_records_positional(sheet)
+        # ці записи відповідають рядкам таблиці починаючи з row 2
         for i, row in enumerate(all_rows, start=2):
             if (str(row.get("Tire_ID", "")).strip() == tire_id
                     and row.get("Type", "").strip() == "gallery"):

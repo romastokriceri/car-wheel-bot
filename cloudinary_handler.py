@@ -99,6 +99,57 @@ def get_gallery_count(tire_id: str) -> int:
     urls = get_all_photo_urls(tire_id)
     return sum(1 for u in urls if "_quick" not in u)
 
+
+# ==============================================================================
+# ДІАГНОСТИКА (для "ℹ️ Інфо" в боті)
+# ==============================================================================
+
+def get_folder_photo_index() -> dict[str, dict]:
+    """
+    Один bulk-запит по всій папці tires/* (з пагінацією) — читає стан фото
+    по КОЖНОМУ ID прямо з назв файлів (public_id), без окремого запиту на
+    кожен товар. Значно дешевше за виклик get_all_photo_urls() в циклі.
+
+    Повертає:
+        {"0082": {"has_quick": True, "gallery_count": 3}, ...}
+
+    ID, яких немає серед ключів — не мають в Cloudinary ЖОДНОГО фото
+    (тобто позиція ніколи не проходила через бот — /add чи /scan завжди
+    завантажують хоча б одне фото одразу при збереженні).
+    """
+    index: dict[str, dict] = {}
+    try:
+        next_cursor = None
+        while True:
+            query = (
+                cloudinary.Search()
+                .expression(f"folder:{FOLDER_BASE}/*")
+                .max_results(500)
+            )
+            if next_cursor:
+                query = query.next_cursor(next_cursor)
+            result = query.execute()
+
+            for r in result.get("resources", []):
+                parts = r["public_id"].split("/")
+                if len(parts) < 2:
+                    continue
+                folder_id = parts[-2]          # tires/0082/0082_quick → "0082"
+                filename  = parts[-1]
+                entry = index.setdefault(folder_id, {"has_quick": False, "gallery_count": 0})
+                if filename.endswith("_quick"):
+                    entry["has_quick"] = True
+                else:
+                    entry["gallery_count"] += 1
+
+            next_cursor = result.get("next_cursor")
+            if not next_cursor:
+                break
+    except Exception as e:
+        logger.error(f"Cloudinary get_folder_photo_index error: {e}")
+
+    return index
+
 # ==============================================================================
 # ФУНКЦІЇ ДЛЯ ФОЛБЕКУ ТА СУМІСНОСТІ
 # ==============================================================================

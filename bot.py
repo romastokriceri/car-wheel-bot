@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
+import re
 from io import BytesIO
+from typing import Optional
 
 import httpx
 
 from telegram import (
+    Bot,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     InputMediaDocument,
@@ -26,7 +30,7 @@ from telegram.ext import (
     filters,
 )
 
-from cloudinary_handler import upload_gallery_photo, upload_quick_photo, get_only_gallery_urls
+from cloudinary_handler import upload_gallery_photo, upload_quick_photo, get_only_gallery_urls, get_folder_photo_index
 from config import ALLOWED_USER_IDS, BOT_USERNAME, TELEGRAM_BOT_TOKEN
 from image_processor import (
     process_photo_bytes,
@@ -43,10 +47,11 @@ from photos_sheet import (
     mark_used_in_post,
 )
 from post_generator import generate_kleinanzeigen_post
-from sheets import add_tire, add_felgen, get_recent_tires, get_tire_by_id, get_felgen_by_id, search_tires, join_grosse
-from sheets import _get_sheet, get_next_id
+from sheets import add_tire, add_felgen, get_recent_tires, get_tire_by_id, get_felgen_by_id, search_tires, join_grosse, join_felgen_grosse, get_all_ids
+from sheets import _get_sheet, get_next_id, update_tire_fields, find_size_brand_matches, set_status
 from sticker_generator import StickerConfig, StickerGenerator
 from sticker_generator import Tire as StickerTire
+from valuation import value_item_async, format_valuation_summary
 from vision import analyze_tire_photo, format_tire_summary, format_disk_summary, format_komplett_summary
 from wheel_database import (
     format_car_search_report,
@@ -77,18 +82,21 @@ _sticker_gen = StickerGenerator(StickerConfig(bot_username=BOT_USERNAME))
 (
     ADD_PHOTO,
     ADD_PHOTO_WAIT,
+    ADD_ID_MATCH,
     ADD_CONFIRM,
     ADD_EDIT_FIELD,
     ADD_EDIT_VALUE,
     ADD_PRICE,
     ADD_SET,
+    ADD_GRAY_CONFIRM,
+    BATCH_COLLECT,
     GALLERY_ID,
     GALLERY_WAIT,
     PROCESS_WAIT,
     IMPORT_ID,
     IMPORT_QUICK,
     IMPORT_GALLERY,
-) = range(13)
+) = range(16)
 
 # ── Константи полів ───────────────────────────────────────────────────────────
 
@@ -199,20 +207,37 @@ def _escape_vision_data(obj):
 def main_menu_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("➕ Додати шину",          callback_data="menu_add")],
+        [InlineKeyboardButton("📦 Кілька лотів одразу",  callback_data="menu_addbatch")],
         [InlineKeyboardButton("📸 Додати фото",          callback_data="menu_addphoto")],
         [InlineKeyboardButton("🖼 Обробити фото",         callback_data="menu_process")],
         [InlineKeyboardButton("📋 Список товарів",       callback_data="menu_list")],
-        [InlineKeyboardButton("🔍 Пошук шин на складі",  callback_data="menu_stock")],
         [InlineKeyboardButton("📢 Створити оголошення",  callback_data="menu_post")],
         [InlineKeyboardButton("🏷 Друк наліпки",          callback_data="menu_sticker")],
+        [InlineKeyboardButton("💰 Оцінити вартість",     callback_data="menu_value")],
         [InlineKeyboardButton("🔍 Пошук шин",            callback_data="menu_find")],
         [InlineKeyboardButton("🚗 Пошук по авто",        callback_data="menu_car")],
         [InlineKeyboardButton("🔩 Перевірка диска",      callback_data="menu_fitment")],
+        [InlineKeyboardButton("ℹ️ Інфо",                 callback_data="menu_info")],
     ])
 
 
 def back_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([[InlineKeyboardButton("◀️ Меню", callback_data="menu_back")]])
+
+
+def info_menu_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🚫 Не пройшли через бота", callback_data="info_notbot")],
+        [InlineKeyboardButton("📷 Не сфотографовано",     callback_data="info_nophoto")],
+        [InlineKeyboardButton("◀️ Меню", callback_data="menu_back")],
+    ])
+
+
+def info_back_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[
+        InlineKeyboardButton("ℹ️ Інфо", callback_data="menu_info"),
+        InlineKeyboardButton("◀️ Меню", callback_data="menu_back"),
+    ]])
 
 
 def change_type_keyboard(current_type: str) -> InlineKeyboardMarkup:
@@ -222,6 +247,49 @@ def change_type_keyboard(current_type: str) -> InlineKeyboardMarkup:
         mark = " ✓" if t == current_type else ""
         buttons.append(InlineKeyboardButton(f"{label}{mark}", callback_data=f"type_{t}"))
     return InlineKeyboardMarkup([buttons])
+
+
+def confirm_keyboard(
+    save_label: str = "✅ Вірно",
+    save_data: str = "confirm_ok",
+    extra_row: list[InlineKeyboardButton] | None = None,
+) -> InlineKeyboardMarkup:
+    """
+    Стандартна клавіатура підтвердження після аналізу/редагування.
+    Завжди містить швидкий доступ до зміни ID і типу оголошення —
+    щоб не доводилось лізти через 'Виправити', якщо Vision помилився
+    з ID чи вибрав не той шаблон (напр. Комплект замість Шин).
+    """
+    rows = [
+        [
+            InlineKeyboardButton(save_label,     callback_data=save_data),
+            InlineKeyboardButton("✏️ Виправити", callback_data="confirm_edit"),
+        ],
+        [
+            InlineKeyboardButton("🆔 Змінити ID", callback_data="confirm_edit_id"),
+            InlineKeyboardButton("🔄 Змінити тип", callback_data="confirm_change_type"),
+        ],
+    ]
+    if extra_row:
+        rows.append(extra_row)
+    rows.append([InlineKeyboardButton("❌ Скасувати", callback_data="menu_back")])
+    return InlineKeyboardMarkup(rows)
+
+
+def _meta_lines(ctx: ContextTypes.DEFAULT_TYPE) -> str:
+    """ID і кількість, розпізнані з картки/етикетки в кадрі — показуємо
+    зверху картки підтвердження. Рядок ID показуємо ЗАВЖДИ (навіть коли
+    нічого не розпізнано), щоб було видно: Vision дійсно нічого не побачив,
+    а не просто не вивелось на екран."""
+    did = ctx.user_data.get("detected_id")
+    if did:
+        lines = [f"🆔 *ID: #{did}* _(з картки в кадрі)_"]
+    else:
+        lines = ["🆔 ID: _не розпізнано на фото_ _(можна ввести кнопкою нижче)_"]
+    qty = ctx.user_data.get("detected_quantity")
+    if qty:
+        lines.append(f"🔢 *Кількість: {qty}* _(з етикетки)_")
+    return "\n".join(lines) + "\n\n"
 
 
 async def show_main_menu(update: Update, text: str = "🚗 *CarWheel Bot*\nОберіть дію:") -> None:
@@ -326,7 +394,10 @@ async def menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
             reply_markup=back_keyboard(),
         )
 
-    elif data == "menu_find":
+    elif data == "menu_find" or data == "menu_stock":
+        # menu_stock лишається тут для сумісності зі старими inline-клавіатурами,
+        # що вже висять у чатах користувачів — раніше це був окремий (гірший) пошук,
+        # тепер обидва ведуть в один об'єднаний _do_find.
         ctx.user_data["awaiting"] = "find"
         await _safe_edit(
             query,
@@ -344,17 +415,6 @@ async def menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
             reply_markup=back_keyboard(),
         )
 
-    elif data == "menu_stock":
-        ctx.user_data["awaiting"] = "stock"
-        await _safe_edit(
-            query,
-            "🔍 *Пошук шин на складі*\n\n"
-            "Введи будь-яку частину розміру або назви:\n"
-            "`225/55`, `R17`, `Michelin`, `зима`, `45 R18`",
-            parse_mode="Markdown",
-            reply_markup=back_keyboard(),
-        )
-
     elif data == "menu_sticker":
         ctx.user_data["awaiting"] = "sticker"
         await _safe_edit(
@@ -364,6 +424,23 @@ async def menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
             "_Буде згенеровано PNG A4 × 4 — відкрий і надрукуй на Kyocera FS-1030D_",
             parse_mode="Markdown",
             reply_markup=back_keyboard(),
+        )
+
+    elif data == "menu_value":
+        ctx.user_data["awaiting"] = "value"
+        await _safe_edit(
+            query,
+            "💰 *Оцінка вартості*\n\nВведи ID товару (наприклад: `0021`):",
+            parse_mode="Markdown",
+            reply_markup=back_keyboard(),
+        )
+
+    elif data == "menu_info":
+        await _safe_edit(
+            query,
+            "ℹ️ *Інфо*\n\nОбери розділ:",
+            parse_mode="Markdown",
+            reply_markup=info_menu_keyboard(),
         )
 
     elif data == "menu_process":
@@ -377,6 +454,85 @@ async def menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
             parse_mode="Markdown",
             reply_markup=back_keyboard(),
         )
+
+# ── Інфо: діагностика (не пройшли через бота / не сфотографовано) ────────────
+
+async def _send_id_list(msg, header: str, ids: list[str]) -> None:
+    """Надсилає список ID, розбиваючи на кілька повідомлень якщо він задовгий
+    для одного Telegram-повідомлення (ліміт ~4096 символів)."""
+    if not ids:
+        await msg.reply_text(
+            f"{header}\n\n_(усі ОК ✅)_",
+            parse_mode="Markdown",
+            reply_markup=info_back_keyboard(),
+        )
+        return
+
+    chunks: list[str] = []
+    current = [header, ""]
+    current_len = len(header) + 1
+    for tire_id in ids:
+        line = f"• #{tire_id}"
+        if current_len + len(line) + 1 > 3500:
+            chunks.append("\n".join(current))
+            current = []
+            current_len = 0
+        current.append(line)
+        current_len += len(line) + 1
+    if current:
+        chunks.append("\n".join(current))
+
+    for i, chunk in enumerate(chunks):
+        is_last = i == len(chunks) - 1
+        await msg.reply_text(
+            chunk,
+            parse_mode="Markdown",
+            reply_markup=info_back_keyboard() if is_last else None,
+        )
+
+
+async def info_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    await query.answer()
+    if not _is_allowed(update):
+        return
+
+    if query.data not in ("info_notbot", "info_nophoto"):
+        return
+
+    await query.message.reply_text("⏳ Рахую...")
+    try:
+        all_ids = get_all_ids()
+        folder_index = get_folder_photo_index()
+    except Exception as e:
+        logger.error(f"info_callback error: {e}", exc_info=True)
+        await query.message.reply_text(
+            "❌ Помилка звернення до бази або Cloudinary.",
+            reply_markup=info_back_keyboard(),
+        )
+        return
+
+    if query.data == "info_notbot":
+        # Немає в Cloudinary ЖОДНОГО фото → ніколи не проходили через /add чи /scan
+        missing = [i for i in all_ids if i not in folder_index]
+        await _send_id_list(
+            query.message,
+            f"🚫 *Не пройшли через бота: {len(missing)}*",
+            missing,
+        )
+        return
+
+    if query.data == "info_nophoto":
+        # Є ID в базі, але в Cloudinary немає жодного gallery-фото
+        # (тільки quick або взагалі нічого)
+        missing = [i for i in all_ids if folder_index.get(i, {}).get("gallery_count", 0) == 0]
+        await _send_id_list(
+            query.message,
+            f"📷 *Не сфотографовано (немає фото галереї): {len(missing)}*",
+            missing,
+        )
+        return
+
 
 # ── Текстовий хендлер (диспетчер за ctx.user_data["awaiting"]) ───────────────
 
@@ -395,15 +551,30 @@ async def awaiting_text_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE) 
         await _do_fitment(update.message, text)
     elif mode == "post_id":
         await _do_post_by_id(update.message, text)
-    elif mode == "stock":
-        await _do_stock_search(update.message, text)
+    elif mode == "stock":  # legacy awaiting-стан, тепер веде туди ж, що й "find"
+        await _do_find(update.message, text)
     elif mode == "sticker":
         await _do_sticker(update.message, text)
+    elif mode == "value":
+        await _do_value(update.message, text)
     # якщо mode == None — просто ігноруємо
 
 # ── Дії: пошук, авто, диск, пост, склад, наліпка ─────────────────────────────
 
 async def _do_find(msg, query: str) -> None:
+    """
+    Єдина точка входу для пошуку по складу (шини + диски).
+
+    Раніше в боті існували ДВА окремих пошуки (menu_find / menu_stock),
+    які обидва зрештою викликали search_tires(), але з різним і частково
+    кривим форматуванням виводу — зокрема жоден з них не показував
+    Felgentyp (літеру "R" в розмірі), бо search_tires/_normalize_row
+    віддає розмір і тип диска ОКРЕМИМИ полями ("grosse" і "felgentyp"),
+    а обидва старі форматери виводили тільки "grosse". Цю функцію злито
+    в одну — з фіксом показу R і коректним розділенням шин/дисків
+    (у search_tires результати з "Диски" мають item_type == "felgen"
+    і зовсім інші поля: pcd/et/zoll/dia замість profil_mm/saison).
+    """
     results = search_tires(query)
     safe_query = md_escape(query)
     if not results:
@@ -422,14 +593,42 @@ async def _do_find(msg, query: str) -> None:
         lines = [f"🤔 *Точного збігу для* `{safe_query}` *нема, можливо ти мав на увазі:*\n"]
     else:
         lines = [f"🔍 *Знайдено {len(results)} шт. для* `{safe_query}`:\n"]
+
     for t in results:
-        set_info = f" | {md_escape(str(t['set']))}x" if t.get("set") else ""
-        profil   = f" | {md_escape(str(t['profil_mm']))}мм" if t.get("profil_mm") else ""
-        emoji    = SAISON_EMOJI.get(t.get("saison", ""), "")
-        lines.append(
-            f"*#{md_escape(str(t['id']))}* — {md_escape(t['marke'])} {md_escape(t['modell'])}\n"
-            f"  {md_escape(t['grosse'])} {emoji}{profil}{set_info} | 💶 {md_escape(str(t['preis']))}"
-        )
+        tid    = md_escape(str(t.get("id", "?")))
+        marke  = md_escape(str(t.get("marke", "")))
+        modell = md_escape(str(t.get("modell", "")))
+        status = md_escape(str(t.get("status", "")))
+        preis  = md_escape(str(t.get("preis", "")))
+
+        if t.get("item_type") == "felgen":
+            # Диски: розмір + PCD/ET/Zoll/DIA замість профілю шини/сезону
+            grosse = md_escape(str(t.get("grosse", "")))
+            pcd    = f" | PCD {md_escape(str(t['pcd']))}" if t.get("pcd") else ""
+            et     = f" | ET {md_escape(str(t['et']))}"   if t.get("et")  else ""
+            zoll   = f" | {md_escape(str(t['zoll']))}\""  if t.get("zoll") else ""
+            dia    = f" | DIA {md_escape(str(t['dia']))}" if t.get("dia") else ""
+            set_info = f" | {md_escape(str(t['set']))}x"  if t.get("set") else ""
+            lines.append(
+                f"🔩 *#{tid}* — {marke} {modell}\n"
+                f"  {grosse}{zoll}{pcd}{et}{dia}{set_info} | 💶 {preis}"
+                + (f" | _{status}_" if status else "")
+            )
+        else:
+            # Шини: grosse + felgentyp склеюємо назад в один розмір,
+            # інакше "R" (чи "R..C") зникає з видачі
+            grosse    = str(t.get("grosse", ""))
+            felgentyp = str(t.get("felgentyp", ""))
+            size_full = md_escape(f"{grosse}{felgentyp}".strip())
+            emoji     = SAISON_EMOJI.get(t.get("saison", ""), "")
+            profil    = f" | {md_escape(str(t['profil_mm']))}мм" if t.get("profil_mm") else ""
+            set_info  = f" | {md_escape(str(t['set']))}x" if t.get("set") else ""
+            lines.append(
+                f"*#{tid}* — {marke} {modell}\n"
+                f"  {size_full} {emoji}{profil}{set_info} | 💶 {preis}"
+                + (f" | _{status}_" if status else "")
+            )
+
     await msg.reply_text(
         "\n".join(lines),
         parse_mode="Markdown",
@@ -461,6 +660,7 @@ async def _do_fitment(msg, raw: str) -> None:
             "❌ Не вдалось розпізнати параметри.\n"
             "Формат: `5x112 ET40 R18` або `5x112 ET35 19 57.1`",
             parse_mode="Markdown",
+            reply_markup=back_keyboard(),
         )
         return
     text = format_fitment_report(
@@ -477,6 +677,115 @@ async def _do_fitment(msg, raw: str) -> None:
             InlineKeyboardButton("◀️ Меню",   callback_data="menu_back"),
         ]]),
     )
+
+
+async def _do_value(msg, raw_id: str) -> None:
+    tire_id = raw_id.strip().zfill(4)
+    # Комплекти зберігають шину й диск під ОДНИМ ID у двох різних листах —
+    # тягнемо обидва, щоб оцінка мала pcd/et/zoll, а не тільки розмір шини.
+    tire   = get_tire_by_id(tire_id)
+    felgen = get_felgen_by_id(tire_id)
+
+    if not tire and not felgen:
+        await msg.reply_text(
+            f"❌ Товар *{tire_id}* не знайдено.",
+            parse_mode="Markdown",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("💰 Ще раз", callback_data="menu_value"),
+                InlineKeyboardButton("◀️ Меню",   callback_data="menu_back"),
+            ]]),
+        )
+        return
+
+    radius = None
+    if tire and tire.get("felgentyp"):
+        m = re.search(r"R\s*(\d{2,3})", tire["felgentyp"].upper())
+        if m:
+            radius = int(m.group(1))
+    if radius is None and felgen and felgen.get("zoll"):
+        digits = re.sub(r"\D", "", str(felgen["zoll"]))
+        if digits:
+            radius = int(digits)
+
+    item = {
+        "rim_brand_model":  (felgen.get("marke") if felgen else "") or (tire.get("marke") if tire else "") or "",
+        "rim_type":         "Alloy",
+        "radius":           radius,
+        "pcd":              (felgen.get("pcd")  if felgen else "") or "",
+        "tire_brand_model": (tire.get("marke")  if tire else "") or "",
+        "tire_dimensions":  (tire.get("grosse") if tire else "") or "",
+        "tread_depth_mm":   (tire.get("profil_mm") if tire else "") or "",
+        "dot_year":         (tire.get("dot")    if tire else "") or "",
+        "season":           (tire.get("saison") if tire else "") or "",
+        "condition_notes":  (tire.get("comment") if tire else "") or "",
+    }
+
+    await msg.reply_text("⏳ Рахую оцінку...")
+    result = await value_item_async(item)
+    await msg.reply_text(
+        format_valuation_summary(result),
+        parse_mode="Markdown",
+        reply_markup=InlineKeyboardMarkup([[
+            InlineKeyboardButton("💰 Ще раз", callback_data="menu_value"),
+            InlineKeyboardButton("◀️ Меню",   callback_data="menu_back"),
+        ]]),
+    )
+
+
+def _build_valuation_item(ctx: ContextTypes.DEFAULT_TYPE) -> dict:
+    """
+    Збирає item-дані для value_item_async() з ЩЕ НЕ збереженого лота —
+    з ctx.user_data (vision/felge), а не з таблиці (на відміну від _do_value,
+    який оцінює вже збережений товар за ID).
+    """
+    vision = ctx.user_data.get("vision", {}) or {}
+    felge  = ctx.user_data.get("felge",  {}) or {}
+
+    radius = None
+    m = re.search(r"R\s*(\d{2,3})", str(vision.get("felgentyp") or "").upper())
+    if m:
+        radius = int(m.group(1))
+    if radius is None and felge.get("zoll"):
+        digits = re.sub(r"\D", "", str(felge["zoll"]))
+        if digits:
+            radius = int(digits)
+
+    return {
+        "rim_brand_model":  felge.get("modell") or vision.get("marke") or "",
+        "rim_type":         "Alloy",
+        "radius":           radius,
+        "pcd":              felge.get("pcd") or "",
+        "tire_brand_model": vision.get("marke")  or "",
+        "tire_dimensions":  vision.get("grosse") or "",
+        "tread_depth_mm":   vision.get("profil_mm") or "",
+        "dot_year":         vision.get("dot")    or "",
+        "season":           vision.get("saison") or "",
+        "condition_notes":  vision.get("zustand") or "",
+    }
+
+
+async def _ask_set_count(msg, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    """
+    Питає кількість шин у сеті. Спільний крок після встановлення
+    ctx.user_data["price"] — і при ручному вводі ціни (add_price),
+    і при натисканні кнопки "✅ Прийняти" автооцінки (add_price_accept_callback).
+    """
+    qty  = ctx.user_data.get("detected_quantity")
+    rows = [[
+        InlineKeyboardButton("1", callback_data="set_1"),
+        InlineKeyboardButton("2", callback_data="set_2"),
+        InlineKeyboardButton("4", callback_data="set_4"),
+    ]]
+    text = "Кількість шин у сеті?"
+    if qty and qty not in ("1", "2", "4"):
+        rows.append([InlineKeyboardButton(f"{qty} (з етикетки)", callback_data=f"set_{qty}")])
+    elif qty:
+        text += f"\n\n_З етикетки розпізнано: {qty}_"
+    rows.append([InlineKeyboardButton("✏️ Інше", callback_data="set_CUSTOM")])
+    rows.append([InlineKeyboardButton("❌ Скасувати", callback_data="menu_back")])
+
+    await msg.reply_text(text, reply_markup=InlineKeyboardMarkup(rows))
+    return ADD_SET
 
 
 async def _do_post_by_id(msg, raw_id: str) -> None:
@@ -532,11 +841,15 @@ async def _do_post_by_id(msg, raw_id: str) -> None:
                 logger.warning(f"Не вдалося завантажити фото {i + 1}/{len(gallery_urls)} ({url}): {exc}")
 
     if not media:
-        await msg.reply_text("⚠️ Не вдалося завантажити жодного фото. Перевір Cloudinary URLs.")
-    else:
-        # Telegram дозволяє max 10 в одній групі — ділимо на чанки
-        for chunk_start in range(0, len(media), 10):
-            await msg.reply_media_group(media=media[chunk_start:chunk_start + 10])
+        await msg.reply_text(
+            "⚠️ Не вдалося завантажити жодного фото. Перевір Cloudinary URLs.",
+            reply_markup=main_menu_keyboard(),
+        )
+        return
+
+    # Telegram дозволяє max 10 в одній групі — ділимо на чанки
+    for chunk_start in range(0, len(media), 10):
+        await msg.reply_media_group(media=media[chunk_start:chunk_start + 10])
 
     mark_used_in_post(tire_id)
     await msg.reply_text(
@@ -544,48 +857,6 @@ async def _do_post_by_id(msg, raw_id: str) -> None:
         f"Позначено як Used_In_Post ✅",
         parse_mode="Markdown",
         reply_markup=main_menu_keyboard(),
-    )
-
-
-async def _do_stock_search(msg, query: str) -> None:
-    results = search_tires(query)
-    safe_query = md_escape(query)
-    if not results:
-        await msg.reply_text(
-            f"❌ За запитом *{safe_query}* нічого не знайдено.",
-            parse_mode="Markdown",
-            reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton("🔍 Шукати ще", callback_data="menu_stock"),
-                InlineKeyboardButton("◀️ Меню",      callback_data="menu_back"),
-            ]]),
-        )
-        return
-
-    is_fuzzy = bool(results[0].get("_fuzzy"))
-    if is_fuzzy:
-        lines = [f"🤔 *Точного збігу за «{safe_query}» нема, можливо ти мав на увазі:*\n"]
-    else:
-        lines = [f"🔍 *Результати за «{safe_query}»* — знайдено {len(results)}:\n"]
-    for t in results:
-        tid    = md_escape(str(t.get("ID",     t.get("id",     "?"))))
-        marke  = md_escape(str(t.get("Marke",  t.get("marke",  ""))))
-        modell = md_escape(str(t.get("Modell", t.get("modell", ""))))
-        grosse = md_escape(str(t.get("Größe",  t.get("grosse", ""))))
-        preis  = md_escape(str(t.get("Preis",  t.get("preis",  ""))))
-        status = md_escape(str(t.get("Status", t.get("status", ""))))
-        saison = md_escape(str(t.get("Saison", t.get("saison", ""))))
-        cnt    = md_escape(str(t.get("Anzahl", t.get("set",    ""))))
-        lines.append(
-            f"🔹 *{tid}* — {marke} {modell} {grosse}\n"
-            f"    {saison} | {cnt}x | {preis} | _{status}_"
-        )
-    await msg.reply_text(
-        "\n".join(lines),
-        parse_mode="Markdown",
-        reply_markup=InlineKeyboardMarkup([[
-            InlineKeyboardButton("🔍 Шукати ще", callback_data="menu_stock"),
-            InlineKeyboardButton("◀️ Меню",      callback_data="menu_back"),
-        ]]),
     )
 
 
@@ -628,7 +899,7 @@ async def _do_sticker(msg, raw_id: str) -> None:
         )
     except Exception as e:
         logger.error(f"Sticker error: {e}", exc_info=True)
-        await msg.reply_text(f"❌ Помилка генерації наліпки: {e}")
+        await msg.reply_text(f"❌ Помилка генерації наліпки: {e}", reply_markup=back_keyboard())
 
 # ── /add CONVERSATION ─────────────────────────────────────────────────────────
 
@@ -647,6 +918,161 @@ async def add_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     else:
         await update.message.reply_text(text, parse_mode="Markdown")
     return ADD_PHOTO
+
+
+# ── /addbatch: пакетне додавання кількох лотів ──────────────────────────────
+# Ідея: замість "сфотографував → чекаєш аналіз → далі наступний", людина
+# одним махом фотографує ВСІ лоти (по одному фото на лот), а Vision-аналіз
+# усіх запускається ОДНОЧАСНО (asyncio.gather). Далі кожен лот проходить
+# через звичайний екран підтвердження/редагування — але дані вже готові,
+# чекати між лотами не треба.
+
+_BATCH_CONCURRENCY = 4  # скільки Vision-запитів одночасно (щоб не впертись у rate limit)
+
+
+@auth
+async def batch_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    ctx.user_data.clear()
+    ctx.user_data["batch_photos"] = []
+    text = (
+        "📦 *Пакетне додавання*\n\n"
+        "Надсилай по одному фото на кожен лот (окремими повідомленнями).\n"
+        "Коли зібрав усі — тисни /done, і бот проаналізує їх одразу всі "
+        "паралельно, а потім проведе по черзі через підтвердження.\n\n"
+        "_/cancel — скасувати_"
+    )
+    if update.callback_query:
+        await update.callback_query.answer()
+        await update.callback_query.edit_message_text(text, parse_mode="Markdown")
+    else:
+        await update.message.reply_text(text, parse_mode="Markdown")
+    return BATCH_COLLECT
+
+
+async def batch_got_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    if not _is_allowed(update):
+        return ConversationHandler.END
+
+    photo_bytes = await _extract_photo_bytes(update)
+    if photo_bytes is None:
+        await update.message.reply_text("❌ Не вдалось прочитати фото. Спробуй ще раз.")
+        return BATCH_COLLECT
+
+    photos: list[bytes] = ctx.user_data.setdefault("batch_photos", [])
+    photos.append(photo_bytes)
+    await update.message.reply_text(
+        f"📸 Лот {len(photos)} прийнято. Ще фото або /done.",
+    )
+    return BATCH_COLLECT
+
+
+async def batch_done(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    if not _is_allowed(update):
+        return ConversationHandler.END
+
+    photos: list[bytes] = ctx.user_data.get("batch_photos", [])
+    if not photos:
+        await update.message.reply_text("Спочатку надішли хоча б одне фото, або /cancel.")
+        return BATCH_COLLECT
+
+    status_msg = await update.message.reply_text(
+        f"⏳ Аналізую {len(photos)} лотів паралельно (по {_BATCH_CONCURRENCY} одночасно)..."
+    )
+
+    sem = asyncio.Semaphore(_BATCH_CONCURRENCY)
+
+    async def _analyze_one(photo_bytes: bytes):
+        async with sem:
+            try:
+                vis_bytes = prepare_for_vision(photo_bytes)
+                return await analyze_tire_photo([vis_bytes])
+            except Exception as e:
+                logger.error(f"batch_done: analyze error: {e}", exc_info=True)
+                return None
+
+    results = await asyncio.gather(*(_analyze_one(p) for p in photos))
+
+    queue: list[tuple[bytes, dict]] = []
+    failed = 0
+    for photo_bytes, data in zip(photos, results):
+        if not data:
+            failed += 1
+            continue
+        queue.append((photo_bytes, _escape_vision_data(data)))
+
+    if not queue:
+        await status_msg.edit_text(
+            "❌ Жоден лот не вдалось розпізнати. Спробуй ще раз або додай по одному через /add.",
+        )
+        ctx.user_data.clear()
+        return ConversationHandler.END
+
+    fail_note = f"\n⚠️ Не розпізналось: {failed}" if failed else ""
+    await status_msg.edit_text(f"✅ Розпізнано {len(queue)}/{len(photos)} лотів.{fail_note}")
+
+    ctx.user_data.clear()
+    ctx.user_data["batch_total"] = len(queue)
+    ctx.user_data["batch_queue"] = queue
+
+    bot = update.message.get_bot()
+    return await _advance_batch_or_finish(bot, update.message.chat_id, ctx)
+
+
+async def _advance_batch_or_finish(bot, chat_id: int, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    """Бере наступний лот із черги пакетного режиму й запускає для нього
+    звичайний екран підтвердження. Якщо черга порожня — завершує розмову."""
+    queue: list[tuple[bytes, dict]] | None = ctx.user_data.get("batch_queue")
+    if not queue:
+        ctx.user_data.clear()
+        return ConversationHandler.END
+
+    batch_total = ctx.user_data.get("batch_total", len(queue))
+    photo_bytes, data = queue.pop(0)
+
+    # Лишаємо тільки те, що стосується черги, решту (від попереднього лота) чистимо
+    ctx.user_data.clear()
+    ctx.user_data["batch_total"] = batch_total
+    ctx.user_data["batch_queue"] = queue
+    ctx.user_data["photo_bytes"]  = photo_bytes
+    ctx.user_data["photos_bytes"] = [photo_bytes]
+
+    # Без цього ID/кількість не показувались на екрані підтвердження для
+    # жодного лоту в пакеті, крім гілки "вже є в базі" нижче — той самий
+    # захват, що робить analyze_now_callback у звичайному /add.
+    if data.get("id"):
+        ctx.user_data["detected_id"] = data["id"]
+    if data.get("quantity"):
+        ctx.user_data["detected_quantity"] = data["quantity"]
+
+    done_n = batch_total - len(queue)
+
+    try:
+        progress_msg = await bot.send_message(
+            chat_id=chat_id,
+            text=f"📦 *Лот {done_n}/{batch_total}*",
+            parse_mode="Markdown",
+        )
+
+        if data.get("id") and not ctx.user_data.get("id_match_ack"):
+            existing = get_tire_by_id(data["id"])
+            if existing:
+                ctx.user_data["_pending_vision_data"] = data
+                return await _show_id_match(progress_msg, ctx, data["id"], existing)
+
+        return await _apply_vision_result(progress_msg, ctx, data)
+    except Exception as e:
+        # Якщо тут щось впаде мовчки — з погляду людини кнопки на попередньому
+        # лоті виглядають "мертвими" (немає жодної відповіді). Краще явно
+        # повідомити про збій і не губити решту черги.
+        logger.error(f"_advance_batch_or_finish error (лот {done_n}/{batch_total}): {e}", exc_info=True)
+        try:
+            await bot.send_message(
+                chat_id=chat_id,
+                text=f"❌ Помилка обробки лоту {done_n}/{batch_total}. Пропускаю його, йду далі.",
+            )
+        except Exception:
+            pass
+        return await _advance_batch_or_finish(bot, chat_id, ctx)
 
 
 def analyze_keyboard(n: int) -> InlineKeyboardMarkup:
@@ -748,7 +1174,10 @@ async def analyze_now_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -
 
     raw_photos: list[bytes] = ctx.user_data.get("photos_bytes", [])
     if not raw_photos:
-        await query.edit_message_text("📸 Спочатку надішли фото.")
+        await query.edit_message_text(
+            "📸 Спочатку надішли фото.",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("◀️ Скасувати", callback_data="menu_back")]]),
+        )
         return ADD_PHOTO
 
     # Для Vision — підсилені копії; для Cloudinary — оригінали (збережені окремо)
@@ -764,7 +1193,8 @@ async def analyze_now_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -
 
     if not data:
         await query.message.reply_text(
-            "😕 Не вдалось розпізнати. Надішли інше фото або /cancel"
+            "😕 Не вдалось розпізнати. Надішли інше фото або натисни Скасувати:",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("◀️ Скасувати", callback_data="menu_back")]]),
         )
         return ADD_PHOTO
 
@@ -772,6 +1202,123 @@ async def analyze_now_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -
     # інакше зірочки/підкреслення в назвах моделей зламають parse_mode="Markdown"
     # і повідомлення з результатом не дійде (саме це сталось у логах вище).
     data = _escape_vision_data(data)
+
+    # ── ID картки та кількість з етикетки — не залежать від типу товару,
+    #    тож ловимо їх завжди, до будь-якого розгалуження ────────────────────
+    if data.get("id") and not ctx.user_data.get("detected_id"):
+        ctx.user_data["detected_id"] = data["id"]
+    if data.get("quantity") and not ctx.user_data.get("detected_quantity"):
+        ctx.user_data["detected_quantity"] = data["quantity"]
+
+    # ── Фото бирки/етикетки з ID, який ВЖЕ є в базі → це апдейт існуючого
+    #    запису, а не новий товар. Перевіряємо ОДРАЗУ, на першому фото сесії,
+    #    до будь-якої класифікації типу — інакше бирка (де текст може містити
+    #    щось на кшталт "PCD/ET") ризикує помилково перетворитись на "диск".
+    if (
+        not ctx.user_data.get("reanalyze_part")
+        and not ctx.user_data.get("item_type")
+        and data.get("id")
+        and not ctx.user_data.get("id_match_ack")
+    ):
+        existing = get_tire_by_id(data["id"])
+        if existing:
+            ctx.user_data["_pending_vision_data"] = data
+            return await _show_id_match(query.message, ctx, data["id"], existing)
+
+    return await _apply_vision_result(query.message, ctx, data)
+
+
+async def _show_id_match(msg, ctx: ContextTypes.DEFAULT_TYPE, tire_id: str, existing: dict) -> int:
+    """ID з бирки/картки в кадрі вже знайдено в базі — уточнюємо, що з цим робити,
+    ДО того, як фото піде через класифікацію типу (шина/диск/комплект)."""
+    grosse = join_grosse(existing.get("grosse", "") or "", existing.get("felgentyp", "") or "")
+    lines = [
+        f"🆔 *Розпізнано ID #{tire_id}* — вже є в базі:",
+        "",
+        f"• {existing.get('marke', '') or '—'} {existing.get('modell', '') or ''}".strip(),
+        f"• Розмір: {grosse or '—'}",
+        f"• Ціна: {existing.get('preis') or '—'}",
+        "",
+        "Це фото — оновлення цього запису чи окремий новий товар?",
+    ]
+    await msg.reply_text(
+        "\n".join(lines),
+        parse_mode="Markdown",
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("📝 Оновити цей запис", callback_data="idmatch_update")],
+            [InlineKeyboardButton("🆕 Це новий товар",     callback_data="idmatch_new")],
+            [InlineKeyboardButton("🆔 Змінити ID",         callback_data="idmatch_editid")],
+            [InlineKeyboardButton("❌ Скасувати",          callback_data="menu_back")],
+        ]),
+    )
+    return ADD_ID_MATCH
+
+
+async def add_id_match_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    """Реакція на _show_id_match: оновити існуючий запис / це новий товар / змінити ID."""
+    query = update.callback_query
+    await query.answer()
+    if not _is_allowed(update):
+        return ConversationHandler.END
+
+    if query.data == "idmatch_new":
+        ctx.user_data["id_match_ack"] = True
+        data = ctx.user_data.pop("_pending_vision_data", {})
+        return await _apply_vision_result(query.message, ctx, data)
+
+    if query.data == "idmatch_editid":
+        ctx.user_data["edit_field"] = "__id_match__"
+        await query.message.reply_text("Введи правильний ID:", reply_markup=ReplyKeyboardRemove())
+        return ADD_EDIT_VALUE
+
+    if query.data == "idmatch_update":
+        await query.message.reply_text("⏳ Оновлюю запис...")
+        tire_id  = ctx.user_data.get("detected_id")
+        data     = ctx.user_data.get("_pending_vision_data", {})
+        existing = get_tire_by_id(tire_id) or {}
+        reifen   = data if data.get("_type") == "reifen" else (data.get("reifen") or data)
+
+        updates: dict = {}
+        for field in ("marke", "modell", "grosse", "felgentyp", "dot",
+                       "saison", "profil_mm", "belastung", "geschw"):
+            val = reifen.get(field)
+            if val and not existing.get(field):
+                updates[field] = val
+
+        try:
+            if updates:
+                update_tire_fields(tire_id, updates)
+            photo_bytes = ctx.user_data.get("photo_bytes")
+            if photo_bytes:
+                idx = photos_gallery_count(tire_id) + 1
+                url, _cid = upload_gallery_photo(prepare_for_gallery(photo_bytes), tire_id, idx)
+                add_photo(tire_id, "gallery", url, index=idx)
+        except Exception as e:
+            logger.error(f"idmatch_update error: {e}", exc_info=True)
+            await query.message.reply_text(
+                "❌ Помилка оновлення запису.", reply_markup=main_menu_keyboard(),
+            )
+            ctx.user_data.clear()
+            return ConversationHandler.END
+
+        fields_txt = ", ".join(updates.keys()) if updates else "(нових даних не було)"
+        await query.message.reply_text(
+            f"✅ Запис *#{tire_id}* оновлено.\n"
+            f"Оновлені поля: {fields_txt}\n"
+            f"📸 Фото додано в галерею.",
+            parse_mode="Markdown",
+            reply_markup=main_menu_keyboard(),
+        )
+        ctx.user_data.clear()
+        return ConversationHandler.END
+
+    return ADD_ID_MATCH
+
+
+async def _apply_vision_result(msg, ctx: ContextTypes.DEFAULT_TYPE, data: dict) -> int:
+    """Класифікація результату Vision (шина/диск/комплект) і показ картки
+    підтвердження. Винесено окремо, щоб виклик був спільним і для звичайного
+    аналізу фото, і для гілки 'ID вже в базі, але це все ж новий товар'."""
 
     # ── Повторний аналіз після зміни типу: mergeємо, не перезатираємо ─────────
     reanalyze_part = ctx.user_data.pop("reanalyze_part", None)
@@ -781,7 +1328,7 @@ async def analyze_now_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -
         for k, v in raw_felge.items():
             if v and not existing.get(k):
                 existing[k] = v
-        await _show_summary_with_confirm(query.message, ctx)
+        await _show_summary_with_confirm(msg, ctx)
         return ADD_CONFIRM
     if reanalyze_part == "reifen":
         raw_reifen = data if data.get("_type") == "reifen" else (data.get("reifen") or {})
@@ -789,7 +1336,7 @@ async def analyze_now_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -
         for k, v in raw_reifen.items():
             if v and not existing.get(k):
                 existing[k] = v
-        await _show_summary_with_confirm(query.message, ctx)
+        await _show_summary_with_confirm(msg, ctx)
         return ADD_CONFIRM
 
     _type = data.get("_type", "reifen")
@@ -798,15 +1345,12 @@ async def analyze_now_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -
     if _type == "felge":
         ctx.user_data["felge"] = data
         summary  = format_disk_summary(data)
-        keyboard = InlineKeyboardMarkup([
-            [
-                InlineKeyboardButton("✅ Зберегти диск",  callback_data="confirm_ok"),
-                InlineKeyboardButton("✏️ Виправити",     callback_data="confirm_edit"),
-            ],
-            [InlineKeyboardButton("📸 Нове фото",         callback_data="confirm_retry")],
-        ])
-        await query.message.reply_text(
-            f"🔩 *Знайдено диск:*\n\n{summary}\n\n_Що робимо?_",
+        keyboard = confirm_keyboard(
+            "✅ Зберегти диск",
+            extra_row=[InlineKeyboardButton("📸 Нове фото", callback_data="confirm_retry")],
+        )
+        await msg.reply_text(
+            f"🔩 *Знайдено диск:*\n\n{_meta_lines(ctx)}{summary}\n\n_Що робимо?_",
             parse_mode="Markdown",
             reply_markup=keyboard,
         )
@@ -816,12 +1360,9 @@ async def analyze_now_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -
         ctx.user_data["vision"] = data.get("reifen") or {}
         ctx.user_data["felge"]  = data.get("felge")  or {}
         summary  = format_komplett_summary(data)
-        keyboard = InlineKeyboardMarkup([[
-            InlineKeyboardButton("✅ Вірно",      callback_data="confirm_ok"),
-            InlineKeyboardButton("✏️ Виправити", callback_data="confirm_edit"),
-        ]])
-        await query.message.reply_text(
-            f"🔄 *Знайдено комплект:*\n\n{summary}\n\n_Дані вірні?_",
+        keyboard = confirm_keyboard()
+        await msg.reply_text(
+            f"🔄 *Знайдено комплект:*\n\n{_meta_lines(ctx)}{summary}\n\n_Дані вірні?_",
             parse_mode="Markdown",
             reply_markup=keyboard,
         )
@@ -829,12 +1370,9 @@ async def analyze_now_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -
 
     ctx.user_data["vision"] = data
     summary  = format_tire_summary(data)
-    keyboard = InlineKeyboardMarkup([[
-        InlineKeyboardButton("✅ Вірно",      callback_data="confirm_ok"),
-        InlineKeyboardButton("✏️ Виправити", callback_data="confirm_edit"),
-    ]])
-    await query.message.reply_text(
-        f"Знайдено:\n\n{summary}\n\n_Дані вірні?_",
+    keyboard = confirm_keyboard()
+    await msg.reply_text(
+        f"Знайдено:\n\n{_meta_lines(ctx)}{summary}\n\n_Дані вірні?_",
         parse_mode="Markdown",
         reply_markup=keyboard,
     )
@@ -850,6 +1388,7 @@ async def analyze_more_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) 
         f"📸 *Надішли ще фото* _(вже є: {n})_\n\n"
         f"Найкраще — крупний план спиці зсередини де вибито IS/ET і J-маркування.",
         parse_mode="Markdown",
+        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("◀️ Скасувати", callback_data="menu_back")]]),
     )
     return ADD_PHOTO_WAIT
 
@@ -862,12 +1401,28 @@ async def add_confirm_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -
 
     # ── Retry: надіслати інше фото ─────────────────────────────────────────────
     if query.data == "confirm_retry":
-        ctx.user_data.pop("item_type",    None)
-        ctx.user_data.pop("felge",        None)
-        ctx.user_data.pop("photos_bytes", None)
-        ctx.user_data.pop("photo_bytes",  None)
+        ctx.user_data.pop("item_type",        None)
+        ctx.user_data.pop("felge",            None)
+        ctx.user_data.pop("photos_bytes",     None)
+        ctx.user_data.pop("photo_bytes",      None)
+        ctx.user_data.pop("detected_id",      None)
+        ctx.user_data.pop("detected_quantity", None)
+        ctx.user_data.pop("id_collision_ack", None)
+        ctx.user_data.pop("id_match_ack",     None)
+        ctx.user_data.pop("_pending_vision_data", None)
         await query.edit_message_text("📸 Надішли фото або /cancel", parse_mode="Markdown")
         return ADD_PHOTO
+
+    # ── Змінити ID вручну ───────────────────────────────────────────────────
+    if query.data == "confirm_edit_id":
+        current = ctx.user_data.get("detected_id") or "—"
+        ctx.user_data["edit_field"] = "__id__"
+        await query.message.reply_text(
+            f"🆔 *ID*\nЗараз: `{current}`\n\nВведи новий ID (тільки цифри):",
+            parse_mode="Markdown",
+            reply_markup=ReplyKeyboardRemove(),
+        )
+        return ADD_EDIT_VALUE
 
     # ── Retry для конкретної частини після зміни типу ─────────────────────────
     if query.data == "confirm_retry_felge":
@@ -902,7 +1457,7 @@ async def add_confirm_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -
         return ADD_CONFIRM
 
     # ── Підтвердити → валідація → до ціни ────────────────────────────────────
-    if query.data == "confirm_ok":
+    if query.data in ("confirm_ok", "confirm_ok_force"):
         # Перевіряємо, що у компlett є дані диска
         if item_type == "komplett":
             felge = ctx.user_data.get("felge", {})
@@ -917,11 +1472,67 @@ async def add_confirm_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -
                     ]]),
                 )
                 return ADD_CONFIRM
+
+        # ── ID з картки/вручну вже є в базі → попереджаємо, не мовчки перезаписуємо
+        detected_id = ctx.user_data.get("detected_id")
+        if (
+            query.data == "confirm_ok"
+            and detected_id
+            and not ctx.user_data.get("id_collision_ack")
+        ):
+            existing = get_tire_by_id(detected_id)
+            if existing:
+                await query.message.reply_text(
+                    f"⚠️ ID *#{detected_id}* вже є в базі!\n\n"
+                    f"Якщо збережеш під цим ID — з'явиться ДРУГИЙ рядок з тим самим "
+                    f"номером (не перезапис існуючого запису). Змінити ID чи зберегти так?",
+                    parse_mode="Markdown",
+                    reply_markup=InlineKeyboardMarkup([[
+                        InlineKeyboardButton("🆔 Змінити ID",   callback_data="confirm_edit_id"),
+                        InlineKeyboardButton("⚠️ Зберегти так", callback_data="confirm_ok_force"),
+                    ]]),
+                )
+                return ADD_CONFIRM
+
+        if query.data == "confirm_ok_force":
+            ctx.user_data["id_collision_ack"] = True
+
         label = "диска" if item_type == "felge" else "товару"
-        await query.edit_message_text(
-            f"💶 Введи ціну {label} (тільки число, наприклад: `140`)",
-            parse_mode="Markdown",
-        )
+
+        await query.edit_message_text("⏳ Рахую оцінку...")
+        item = _build_valuation_item(ctx)
+        valuation = await value_item_async(item)
+        vs = valuation.get("valuation_summary") if valuation else None
+
+        if vs and vs.get("estimated_target_price_eur") is not None:
+            target = vs["estimated_target_price_eur"]
+            vmin   = vs.get("estimated_min_price_eur")
+            vmax   = vs.get("estimated_max_price_eur")
+            # Ціле число без ".0", якщо дробова частина нульова — щоб у Preis
+            # писалось "140", а не "140.0".
+            target_str = str(int(target)) if float(target).is_integer() else str(target)
+            ctx.user_data["suggested_price"] = target_str
+
+            range_line = f"\n_Діапазон: {vmin}–{vmax}€_" if vmin is not None and vmax is not None else ""
+            await query.message.reply_text(
+                f"💰 *Автооцінка {label}: {target_str}€*{range_line}\n\n"
+                f"Прийняти або введи свою ціну (тільки число, наприклад `140`):",
+                parse_mode="Markdown",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton(f"✅ Прийняти {target_str}€", callback_data="price_accept")],
+                    [InlineKeyboardButton("❌ Скасувати", callback_data="menu_back")],
+                ]),
+            )
+        else:
+            # Автооцінка не вдалась (немає comps / помилка Gemini) — не блокуємо
+            # збереження лота, просимо ввести ціну вручну, як і раніше.
+            await query.message.reply_text(
+                f"💶 Автооцінка недоступна. Введи ціну {label} (тільки число, наприклад: `140`)",
+                parse_mode="Markdown",
+                reply_markup=InlineKeyboardMarkup([[
+                    InlineKeyboardButton("❌ Скасувати", callback_data="menu_back"),
+                ]]),
+            )
         return ADD_PRICE
 
     # ── Виправити: для komplett — питаємо шина / диск / тип ──────────────────
@@ -1133,6 +1744,38 @@ async def add_edit_value(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         return ADD_EDIT_VALUE
 
     field    = ctx.user_data.get("edit_field")
+
+    if field == "__id__":
+        raw = value.strip().lstrip("#")
+        if not raw.isdigit():
+            await update.message.reply_text(
+                "Введи тільки цифри, наприклад: `1042`",
+                parse_mode="Markdown",
+            )
+            return ADD_EDIT_VALUE
+        ctx.user_data["detected_id"] = raw.zfill(4)
+        ctx.user_data.pop("id_collision_ack", None)  # новий ID — перевіримо колізію заново
+        logger.info(f"Edited ID вручну → '{ctx.user_data['detected_id']}'")
+        await _show_summary_with_confirm(update.message, ctx)
+        return ADD_CONFIRM
+
+    if field == "__id_match__":
+        raw = value.strip().lstrip("#")
+        if not raw.isdigit():
+            await update.message.reply_text(
+                "Введи тільки цифри, наприклад: `1042`",
+                parse_mode="Markdown",
+            )
+            return ADD_EDIT_VALUE
+        new_id = raw.zfill(4)
+        ctx.user_data["detected_id"] = new_id
+        existing = get_tire_by_id(new_id)
+        data = ctx.user_data.get("_pending_vision_data", {})
+        if existing:
+            return await _show_id_match(update.message, ctx, new_id, existing)
+        ctx.user_data["id_match_ack"] = True
+        return await _apply_vision_result(update.message, ctx, data)
+
     data_key = ctx.user_data.get("edit_data_key", "vision")
     if field:
         ctx.user_data.setdefault(data_key, {})[field] = md_escape(value)
@@ -1159,11 +1802,8 @@ async def _show_summary_with_confirm(source, ctx: ContextTypes.DEFAULT_TYPE) -> 
         data    = ctx.user_data.get("vision", {})
         summary = format_tire_summary(data)
 
-    keyboard = InlineKeyboardMarkup([[
-        InlineKeyboardButton("✅ Вірно",         callback_data="confirm_ok"),
-        InlineKeyboardButton("✏️ Виправити ще", callback_data="confirm_edit"),
-    ]])
-    text = f"Оновлено:\n\n{summary}\n\n_Дані вірні?_"
+    keyboard = confirm_keyboard("✅ Вірно", save_data="confirm_ok")
+    text = f"Оновлено:\n\n{_meta_lines(ctx)}{summary}\n\n_Дані вірні?_"
     if hasattr(source, "edit_message_text"):
         await source.edit_message_text(text, parse_mode="Markdown", reply_markup=keyboard)
     else:
@@ -1180,18 +1820,26 @@ async def add_price(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         return ADD_PRICE
 
     ctx.user_data["price"] = price
-    await update.message.reply_text(
-        "Кількість шин у сеті?",
-        reply_markup=InlineKeyboardMarkup([
-            [
-                InlineKeyboardButton("1", callback_data="set_1"),
-                InlineKeyboardButton("2", callback_data="set_2"),
-                InlineKeyboardButton("4", callback_data="set_4"),
-            ],
-            [InlineKeyboardButton("✏️ Інше", callback_data="set_CUSTOM")],
-        ]),
-    )
-    return ADD_SET
+    return await _ask_set_count(update.message, ctx)
+
+
+async def add_price_accept_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    """Кнопка '✅ Прийняти {ціна}€' — використовує ціну з автооцінки замість ручного вводу."""
+    query = update.callback_query
+    await query.answer()
+    if not _is_allowed(update):
+        return ConversationHandler.END
+
+    price = ctx.user_data.get("suggested_price")
+    if not price:
+        await query.message.reply_text(
+            "⚠️ Оцінка вже не актуальна, введи ціну вручну (тільки число, наприклад `140`):"
+        )
+        return ADD_PRICE
+
+    ctx.user_data["price"] = price
+    await query.edit_message_text(f"💶 Ціна: *{price}€* ✅", parse_mode="Markdown")
+    return await _ask_set_count(query.message, ctx)
 
 
 async def add_set_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
@@ -1203,15 +1851,93 @@ async def add_set_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> in
         return ADD_SET
 
     set_count = query.data.replace("set_", "")
-    await _save_tire(query, ctx, set_count)
-    return ConversationHandler.END
+    ctx.user_data["pending_set_count"] = set_count
+    dup = await _check_duplicates_and_prompt(query, ctx)
+    if dup is not None:
+        return dup
+    await query.edit_message_text("⏳ Зберігаю в базу...")
+    return await _save_tire(query, ctx, set_count)
 
 
 async def add_set_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     if not _is_allowed(update):
         return ConversationHandler.END
-    await _save_tire(update, ctx, update.message.text.strip())
-    return ConversationHandler.END
+    set_count = update.message.text.strip()
+    ctx.user_data["pending_set_count"] = set_count
+    dup = await _check_duplicates_and_prompt(update, ctx)
+    if dup is not None:
+        return dup
+    await update.message.reply_text("⏳ Зберігаю в базу...")
+    return await _save_tire(update, ctx, set_count)
+
+
+# ── Попередження про дублікати ("сірий статус") ──────────────────────────────
+# Перед фактичним збереженням перевіряємо, чи вже є на складі НЕ продані лоти
+# з тим самим брендом + повним розміром. Якщо так — питаємо користувача, чи
+# зробити НОВИЙ лот "сірим" (резерв, не рекламується окремо), щоб не плодити
+# однакові оголошення на площадках. Автоматично статус НІКОЛИ не змінюємо —
+# тільки за явним підтвердженням.
+
+def _dup_check_params(ctx: ContextTypes.DEFAULT_TYPE) -> tuple[str, str, str]:
+    """Повертає (lookup_item_type, marke, size_full) для перевірки дублікатів."""
+    item_type = ctx.user_data.get("item_type", "reifen")
+    if item_type == "felge":
+        felge = ctx.user_data.get("felge", {}) or {}
+        marke = felge.get("modell") or ""
+        size_full = join_felgen_grosse(felge.get("grosse") or "", felge.get("zoll") or "")
+        return "felge", marke, size_full
+    # reifen і komplett — перевіряємо по шинній частині (спільний ID для komplett)
+    vision = ctx.user_data.get("vision", {}) or {}
+    marke = vision.get("marke") or ""
+    size_full = f"{vision.get('grosse') or ''}{vision.get('felgentyp') or ''}"
+    return "reifen", marke, size_full
+
+
+async def _check_duplicates_and_prompt(source, ctx: ContextTypes.DEFAULT_TYPE) -> Optional[int]:
+    """
+    Якщо знайдено збіг — показує клавіатуру підтвердження і повертає
+    ADD_GRAY_CONFIRM (щоб conversation-handler зупинився на цьому кроці).
+    Якщо збігів нема — повертає None (виклик має продовжити збереження сам).
+    """
+    lookup_type, marke, size_full = _dup_check_params(ctx)
+    matches = find_size_brand_matches(lookup_type, marke, size_full)
+    if not matches:
+        return None
+
+    lines = [f"⚠️ *Знайшов схожі лоти* ({md_escape(marke)} {md_escape(size_full)}):\n"]
+    for m in matches:
+        icon = "🟢" if m["status"] == "lager" else "🩶"
+        lines.append(f"{icon} #{md_escape(m['id'])} — {'активний' if m['status'] == 'lager' else 'сірий'}")
+    lines.append("\n_Зробити НОВИЙ лот сірим (резерв, не рекламувати окремо)?_")
+
+    keyboard = InlineKeyboardMarkup([[
+        InlineKeyboardButton("🩶 Так, зробити сірим", callback_data="gray_yes"),
+        InlineKeyboardButton("✅ Ні, звичайний",       callback_data="gray_no"),
+    ]])
+    text = "\n".join(lines)
+    if hasattr(source, "edit_message_text"):
+        await source.edit_message_text(text, parse_mode="Markdown", reply_markup=keyboard)
+    elif hasattr(source, "callback_query") and source.callback_query:
+        await source.callback_query.edit_message_text(text, parse_mode="Markdown", reply_markup=keyboard)
+    else:
+        await source.message.reply_text(text, parse_mode="Markdown", reply_markup=keyboard)
+    return ADD_GRAY_CONFIRM
+
+
+async def add_gray_confirm_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    query = update.callback_query
+    await query.answer()
+    if not _is_allowed(update):
+        return ConversationHandler.END
+
+    set_count = ctx.user_data.pop("pending_set_count", None)
+    if not set_count:
+        await query.edit_message_text("❌ Сесія застаріла, почни додавання заново.")
+        return ConversationHandler.END
+
+    force_status = "grau" if query.data == "gray_yes" else None
+    await query.edit_message_text("⏳ Зберігаю в базу...")
+    return await _save_tire(query, ctx, set_count, force_status=force_status)
 
 
 # ── _save_tire ────────────────────────────────────────────────────────────────
@@ -1220,7 +1946,7 @@ async def add_set_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
 #   komplett → шина в Tires (add_tire), диск в «Диски» (add_felgen), той самий ID
 #   reifen   → тільки в Tires (add_tire)
 
-async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str) -> None:
+async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, force_status: str | None = None) -> int:
     item_type = ctx.user_data.get("item_type", "reifen")
     price     = ctx.user_data["price"]
     # photo_bytes — оригінал з телефону; готуємо для Cloudinary (HEIC→JPEG, resize)
@@ -1236,7 +1962,9 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str) -> 
         bot     = source.message.get_bot()
 
     sheet   = _get_sheet()
-    tire_id = get_next_id(sheet)
+    # Якщо ID розпізнано з картки в кадрі (або змінено вручну через "🆔 Змінити ID") —
+    # використовуємо саме його замість автогенерації наступного номера.
+    tire_id = ctx.user_data.get("detected_id") or get_next_id(sheet)
 
     # ── Тільки диск → зберігаємо виключно в «Диски» ──────────────────────────
     if item_type == "felge":
@@ -1245,7 +1973,7 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str) -> 
         felgen_data = {
             "felgen_marke":  felge.get("modell")  or "Felge",
             "felgen_modell": felge.get("pcd")     or "",
-            "felgen_grosse": join_grosse(felge.get("grosse") or "", felge.get("zoll") or ""),
+            "felgen_grosse": join_felgen_grosse(felge.get("grosse") or "", felge.get("zoll") or ""),
             "pcd":           felge.get("pcd")     or "",
             "et":            felge.get("et")      or "",
             "zoll":          felge.get("zoll")    or "",
@@ -1284,7 +2012,7 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str) -> 
         felgen_data = {
             "felgen_marke":  felge.get("modell")  or "",
             "felgen_modell": felge.get("pcd")     or "",
-            "felgen_grosse": join_grosse(felge.get("grosse") or "", felge.get("zoll") or ""),
+            "felgen_grosse": join_felgen_grosse(felge.get("grosse") or "", felge.get("zoll") or ""),
             "pcd":           felge.get("pcd")     or "",
             "et":            felge.get("et")      or "",
             "zoll":          felge.get("zoll")    or "",
@@ -1340,19 +2068,25 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str) -> 
         ).strip()
         type_emoji = "🏎"
 
+    if force_status:
+        set_status(saved_id, force_status)
+
+    is_last_in_batch = not ctx.user_data.get("batch_queue")
+    status_note = "\n🩶 Статус: *сірий* (резерв, не рекламувати окремо)" if force_status else ""
     await bot.send_message(
         chat_id=chat_id,
         text=(
             f"✅ *Товар #{saved_id} додано!*\n\n"
             f"{type_emoji} {description}\n"
             f"🔹 Ціна: {price}€ | {set_count}x\n"
-            f"📸 Швидке фото збережено\n\n"
+            f"📸 Швидке фото збережено"
+            f"{status_note}\n\n"
             f"Додати гарні фото: /addphoto {saved_id}"
         ),
         parse_mode="Markdown",
-        reply_markup=main_menu_keyboard(),
+        reply_markup=main_menu_keyboard() if is_last_in_batch else None,
     )
-    ctx.user_data.clear()
+    return await _advance_batch_or_finish(bot, chat_id, ctx)
 
 # ── /addphoto CONVERSATION ────────────────────────────────────────────────────
 
@@ -1419,7 +2153,10 @@ async def gallery_got_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> i
     add_photo(tire_id, "gallery", url, index=idx)
     ctx.user_data["gallery_new_urls"].append(url)
 
-    await update.message.reply_text(f"✅ Фото {idx} збережено. Надішли ще або /done")
+    await update.message.reply_text(
+        f"✅ Фото {idx} збережено. Надішли ще або завершуй:",
+        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ Завершити", callback_data="done_gallery")]]),
+    )
     return GALLERY_WAIT
 
 
@@ -1427,15 +2164,21 @@ async def gallery_done(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     if not _is_allowed(update):
         return ConversationHandler.END
 
+    if update.callback_query:
+        await update.callback_query.answer()
+        reply_func = update.callback_query.message.reply_text
+    else:
+        reply_func = update.message.reply_text
+
     tire_id  = ctx.user_data.get("gallery_id")
     new_urls = ctx.user_data.get("gallery_new_urls", [])
 
     if not new_urls:
-        await update.message.reply_text("Жодного фото не надіслано.")
+        await reply_func("Жодного фото не надіслано.", reply_markup=main_menu_keyboard())
         return ConversationHandler.END
 
     total = photos_gallery_count(tire_id)
-    await update.message.reply_text(
+    await reply_func(
         f"✅ *{len(new_urls)} фото додано* для ID {tire_id}\n"
         f"Всього в галереї: {total}\n\n"
         f"Готуємо пост: /post {tire_id}",
@@ -1533,9 +2276,9 @@ async def import_got_quick(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> in
 
     await msg.reply_text(
         f"✅ *Головне фото збережено!*\n\n"
-        f"Тепер надсилай фото для *галереї* одне за одним.\n"
-        f"/done — завершити",
+        f"Тепер надсилай фото для *галереї* або завершуй:",
         parse_mode="Markdown",
+        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ Завершити", callback_data="done_import")]]),
     )
     return IMPORT_GALLERY
 
@@ -1559,13 +2302,22 @@ async def import_got_gallery(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> 
     add_photo(tire_id, "gallery", url, index=idx)
     ctx.user_data["import_new_urls"].append(url)
 
-    await msg.reply_text(f"✅ Фото {idx} збережено. Надішли ще або /done")
+    await msg.reply_text(
+        f"✅ Фото {idx} збережено. Надішли ще або завершуй:",
+        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ Завершити", callback_data="done_import")]]),
+    )
     return IMPORT_GALLERY
 
 
 async def import_done(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     if not _is_allowed(update):
         return ConversationHandler.END
+
+    if update.callback_query:
+        await update.callback_query.answer()
+        reply_func = update.callback_query.message.reply_text
+    else:
+        reply_func = update.message.reply_text
 
     tire_id   = ctx.user_data.get("import_id")
     new_urls  = ctx.user_data.get("import_new_urls", [])
@@ -1578,7 +2330,7 @@ async def import_done(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         parts.append(f"🖼 Галерея: додано {len(new_urls)} фото")
 
     if not parts:
-        await update.message.reply_text(
+        await reply_func(
             "⚠️ Жодного фото не надіслано.",
             reply_markup=main_menu_keyboard(),
         )
@@ -1586,7 +2338,7 @@ async def import_done(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         return ConversationHandler.END
 
     total = photos_gallery_count(tire_id)
-    await update.message.reply_text(
+    await reply_func(
         f"✅ *Імпорт завершено для ID {tire_id}*\n\n"
         + "\n".join(parts) + "\n"
         f"Всього в галереї: {total}\n\n"
@@ -1684,7 +2436,7 @@ async def cmd_list(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
             f"🔹 *{md_escape(str(t.get('ID', '?')))}* — {md_escape(str(t.get('Marke', '')))} {md_escape(str(t.get('Modell', '')))} "
             f"{md_escape(str(t.get('Größe', '')))} | {md_escape(str(t.get('Preis', '')))} | {md_escape(str(t.get('Status', '')))}"
         )
-    await update.message.reply_text("\n".join(lines), parse_mode="Markdown")
+    await update.message.reply_text("\n".join(lines), parse_mode="Markdown", reply_markup=back_keyboard())
 
 
 @auth
@@ -1711,6 +2463,7 @@ async def cmd_info(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         f"{photo_line}",
         parse_mode="Markdown",
         disable_web_page_preview=False,
+        reply_markup=back_keyboard(),
     )
 
 
@@ -1842,7 +2595,7 @@ async def cmd_print(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         )
     except Exception as e:
         logger.error(f"Print error: {e}", exc_info=True)
-        await update.message.reply_text(f"❌ Помилка друку: {e}")
+        await update.message.reply_text(f"❌ Помилка друку: {e}", reply_markup=back_keyboard())
 
 # ── Спеціальні callbacks ──────────────────────────────────────────────────────
 
@@ -1893,7 +2646,7 @@ async def print_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None
         )
     except Exception as e:
         logger.error(f"Print error: {e}", exc_info=True)
-        await query.message.reply_text(f"❌ Помилка друку: {e}")
+        await query.message.reply_text(f"❌ Помилка друку: {e}", reply_markup=back_keyboard())
 
 async def cancel_via_menu(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     """Вихід з будь-якого стану через кнопку ◀️ Меню."""
@@ -1939,16 +2692,45 @@ async def error_handler(update: object, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         return
     logger.error("Необроблена помилка:", exc_info=err)
 
+    # БЕЗ цього людина бачить лише "кнопка не відповідає" — помилка йде
+    # тільки в лог, а в чат нічого не приходить, і незрозуміло, чи взагалі
+    # щось відбулося. Повідомляємо хоча б загальним текстом.
+    chat = getattr(update, "effective_chat", None)
+    if chat is not None:
+        try:
+            await ctx.bot.send_message(
+                chat_id=chat.id,
+                text="❌ Сталася помилка під час обробки. Спробуй ще раз або /cancel.",
+            )
+        except Exception:
+            pass
+
 # ── main ──────────────────────────────────────────────────────────────────────
 
 def main() -> None:
-    app = Application.builder().token(TELEGRAM_BOT_TOKEN).build()
+    async def _on_started(app: Application) -> None:
+        logger.info(f"✅ CarWheel Bot started (@{app.bot.username})")
+
+    # concurrent_updates=True — БЕЗ цього PTB обробляє updates ОДИН ЗА ОДНИМ
+    # по всьому боту (навіть з різних чатів): поки триває аналіз фото одного
+    # користувача (~10-30с на Gemini-виклик), усі інші апдейти буквально
+    # чекають у черзі. Це, ймовірно, головна причина "5 хвилин" — не сама
+    # робота повільна, а черга.
+    app = (
+        Application.builder()
+        .token(TELEGRAM_BOT_TOKEN)
+        .concurrent_updates(20)
+        .post_init(_on_started)
+        .build()
+    )
 
     # ── Conversation: /add ────────────────────────────────────────────────────
     add_conv = ConversationHandler(
         entry_points=[
             CommandHandler("add",       add_start),
             CallbackQueryHandler(add_start, pattern="^menu_add$"),
+            CommandHandler("addbatch",  batch_start),
+            CallbackQueryHandler(batch_start, pattern="^menu_addbatch$"),
         ],
         states={
             ADD_PHOTO: [
@@ -1961,16 +2743,30 @@ def main() -> None:
                 CallbackQueryHandler(analyze_now_callback,  pattern="^analyze_now$"),
                 CallbackQueryHandler(analyze_more_callback, pattern="^analyze_more$"),
             ],
+            BATCH_COLLECT: [
+                MessageHandler(filters.PHOTO, batch_got_photo),
+                MessageHandler(filters.Document.IMAGE, batch_got_photo),
+                CommandHandler("done", batch_done),
+            ],
+            ADD_ID_MATCH: [
+                CallbackQueryHandler(add_id_match_callback, pattern="^idmatch_"),
+            ],
             ADD_CONFIRM:    [
                 CallbackQueryHandler(add_confirm_callback,  pattern="^confirm_"),
                 CallbackQueryHandler(change_type_callback,  pattern="^type_"),
             ],
             ADD_EDIT_FIELD: [MessageHandler(filters.TEXT & ~filters.COMMAND, add_edit_field)],
             ADD_EDIT_VALUE: [MessageHandler(filters.TEXT & ~filters.COMMAND, add_edit_value)],
-            ADD_PRICE:      [MessageHandler(filters.TEXT & ~filters.COMMAND, add_price)],
+            ADD_PRICE: [
+                MessageHandler(filters.TEXT & ~filters.COMMAND, add_price),
+                CallbackQueryHandler(add_price_accept_callback, pattern="^price_accept$"),
+            ],
             ADD_SET: [
                 CallbackQueryHandler(add_set_callback, pattern="^set_"),
                 MessageHandler(filters.TEXT & ~filters.COMMAND, add_set_text),
+            ],
+            ADD_GRAY_CONFIRM: [
+                CallbackQueryHandler(add_gray_confirm_callback, pattern="^gray_"),
             ],
         },
         fallbacks=[
@@ -1993,6 +2789,7 @@ def main() -> None:
             GALLERY_WAIT: [
                 MessageHandler(filters.PHOTO | filters.Document.IMAGE, gallery_got_photo),
                 CommandHandler("done",        gallery_done),
+                CallbackQueryHandler(gallery_done, pattern="^done_gallery$"),
             ],
         },
         fallbacks=[
@@ -2042,6 +2839,7 @@ def main() -> None:
             IMPORT_GALLERY: [
                 MessageHandler(filters.PHOTO | filters.Document.IMAGE, import_got_gallery),
                 CommandHandler("done", import_done),
+                CallbackQueryHandler(import_done, pattern="^done_import$"),
             ],
         },
         fallbacks=[
@@ -2062,8 +2860,9 @@ def main() -> None:
     # ── Глобальні callbacks (лише після conversations) ────────────────────────
     app.add_handler(CallbackQueryHandler(
         menu_callback,
-        pattern="^menu_(list|back|find|car|fitment|post|stock|sticker)$",
+        pattern="^menu_(list|back|find|car|fitment|post|stock|sticker|info|value)$",
     ))
+    app.add_handler(CallbackQueryHandler(info_callback,         pattern="^info_(notbot|nophoto)$"))
     app.add_handler(CallbackQueryHandler(print_callback,        pattern=r"^print_\d+$"))
     app.add_handler(CallbackQueryHandler(post_nophoto_callback, pattern=r"^post_nophoto_"))
 
@@ -2090,7 +2889,49 @@ def main() -> None:
 
     app.add_error_handler(error_handler)
 
-    logger.info("✅ CarWheel Bot started")
+    # run_polling() керує asyncio event loop'ом ЦІЛКОМ САМ (створює його,
+    # реєструє signal handlers, закриває при виході) — його не можна
+    # викликати повторно в тому ж процесі: друга спроба падає з
+    # "Event loop is closed", бо перша вже закрила той loop.
+    # Тому ретраїмо ОКРЕМО, до run_polling(): невеликий Bot.initialize()
+    # у власному короткому asyncio.run(), і лише після успіху — сам polling,
+    # рівно один раз.
+    async def _wait_for_telegram(max_attempts: int = 5) -> None:
+        for attempt in range(1, max_attempts + 1):
+            probe = Bot(token=TELEGRAM_BOT_TOKEN)
+            try:
+                logger.info(f"Підключаюсь до Telegram (спроба {attempt}/{max_attempts})...")
+                await probe.initialize()
+                await probe.shutdown()
+                return
+            except (NetworkError, TimedOut) as e:
+                if attempt == max_attempts:
+                    logger.error(f"Не вдалось підключитись до Telegram після {max_attempts} спроб: {e}")
+                    raise
+                wait = min(10 * attempt, 60)
+                logger.warning(
+                    f"Немає з'єднання з Telegram (спроба {attempt}/{max_attempts}): {e} "
+                    f"— повтор через {wait}с"
+                )
+                await asyncio.sleep(wait)
+
+    # ВАЖЛИВО: ApplicationBuilder().build() (вище) вже створив внутрішні
+    # asyncio-об'єкти (Queue, Event тощо), і на Python 3.9 вони прив'язані
+    # саме до того loop'а, який був "поточним" на момент build().
+    #
+    # asyncio.run() створює й ЗАКРИВАЄ окремий новий loop — після нього
+    # run_polling() лишається без loop'а ("Event loop is closed" /
+    # "There is no current event loop").
+    #
+    # А ручне asyncio.new_event_loop() теж не підходить: це ІНШИЙ loop,
+    # ніж той, до якого вже прив'язані об'єкти з build() — тому пізніше
+    # падає "got Future attached to a different loop".
+    #
+    # Правильно — взяти вже існуючий (той самий) loop і використати
+    # його і для проби, і для run_polling(), нічого не закриваючи.
+    loop = asyncio.get_event_loop()
+    loop.run_until_complete(_wait_for_telegram())
+
     app.run_polling(
         drop_pending_updates=True,
         allowed_updates=Update.ALL_TYPES,

@@ -41,21 +41,21 @@ COL_ID           = 3   # C
 COL_MARKE        = 4   # D
 COL_MODELL       = 5   # E
 COL_GROSSE       = 6   # F  — розмір: "195/60"
-COL_FELGENTYP    = 7   # G  — тип обода / Zoll: "R16"
+COL_FELGENTYP    = 7   # G  — Zoll: "R18"
 COL_DOT          = 8   # H
 COL_SAISON       = 9   # I
 COL_SET          = 10  # J
-COL_DURCHSCHNITT = 11  # K  — Протектор (hscl)
-COL_FELGEN       = 12  # L  — Прив'язка до дисків (зсунулося вліво)
-COL_COMMENT      = 13  # M  — Coment (зсунулося вліво)
-COL_EINKAUF_PR   = 14  # N  — Einkaufspreis (Закупка)
-COL_PREIS        = 15  # O  — Preis (Продаж)
-COL_CLIENT       = 16  # P  — Client (твоє колишнє Coment_2)
-COL_VERKAUF_DAT  = 17  # Q  — Verkaufsdatum
-COL_EINKAUF_DAT  = 18  # R  — Einkaufsdatum
-COL_PHOTO        = 19  # S  — Photo_Folder
-COL_BELASTUNG    = 20  # T  — Belastungsindex (Lastindex)
-COL_GESCHW       = 21  # U  — Geschwindigkeitsindex
+COL_DURCHSCHNITT = 11  # K  — Протектор
+COL_BELASTUNG    = 12  # L  — Lastindex
+COL_GESCHW       = 13  # M  — Geschwindigkeit
+COL_FELGEN       = 14  # N  — Прив'язка до дисків
+COL_COMMENT      = 15  # O  — Coment
+COL_EINKAUF_PR   = 16  # P  — Einkaufspreis
+COL_PREIS        = 17  # Q  — Preis
+COL_CLIENT       = 18  # R  — Client
+COL_VERKAUF_DAT  = 19  # S  — Verkaufsdatum
+COL_EINKAUF_DAT  = 20  # T  — Einkaufsdatum
+COL_PHOTO        = 21  # U  — Photo_Folder
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Аркуш «Photos»

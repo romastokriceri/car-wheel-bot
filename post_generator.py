@@ -18,7 +18,7 @@ def _is_oem(marke: str) -> bool:
 
 def _full_grosse(item: dict) -> str:
     """
-    Збирає повний рядок розміру з двох полів: "195/60" + "R15C" → "195/60 R15C".
+    Збирає повний рядок розміру шини: "195/60" + "R15C" → "195/60 R15C".
     Якщо felgentyp порожній — повертає тільки grosse.
     """
     from sheets import join_grosse
@@ -26,6 +26,18 @@ def _full_grosse(item: dict) -> str:
         str(item.get("grosse")    or ""),
         str(item.get("felgentyp") or ""),
     )
+
+
+def _felgen_grosse(item: dict) -> str:
+    """
+    Розмір диска для секції Felgen у комплекті: item["felgen_grosse"] ("7Jx17").
+    Якщо порожньо — fallback на zoll ("17 Zoll").
+    """
+    fg = str(item.get("felgen_grosse") or "").strip()
+    if fg:
+        return fg
+    zoll = str(item.get("zoll") or "").strip()
+    return f"{zoll} Zoll" if zoll else ""
 
 
 # ── Визначення типу ───────────────────────────────────────────────────────────
@@ -137,33 +149,13 @@ def _build_passend_section(item: dict) -> str:
     def shorten(name: str) -> str:
         return re.sub(r"\s*\([^)]*\)\s*\d{4}.*", "", name).strip()
 
-    # Групуємо моделі по бренду: {"VW": ["Polo", "Golf", "Tiguan"], ...}
-    brand_models: dict = {}
-    seen_models: set = set()
-    for name in ok_models + warn_models:
-        short = shorten(name)
-        parts = short.split(None, 1)
-        if not parts:
-            continue
-        brand = parts[0]
-        model = parts[1] if len(parts) > 1 else ""
-        model_short = model.split()[0] if model else brand
-        key = f"{brand} {model_short}"
-        if key in seen_models:
-            continue
-        seen_models.add(key)
-        brand_models.setdefault(brand, []).append(model_short)
+    all_models = [shorten(r.spec.model) for r in results if r.status in ("✅", "⚠️")]
 
-    if not brand_models:
+    result = _group_by_brand(all_models)
+    if not result:
         logger.warning("_build_passend_section: check_fitment не знайшов відповідних авто")
         return ""
-
-    # "VW Polo, Golf, Tiguan" / "BMW 3er, 5er"
-    lines = []
-    for brand, models in list(brand_models.items())[:6]:
-        lines.append(f"▪ {brand} {', '.join(models)}")
-
-    return "\n".join(lines)
+    return result
 
 
 def _normalize_grosse(grosse: str) -> str:
@@ -198,7 +190,30 @@ def _build_passend_reifen(grosse_full: str) -> str:
     logger.info(f"_build_passend_reifen: знайдено моделей={len(models)}: {models}")
     if not models:
         return ""
-    return ", ".join(models) + " u. a."
+    return _group_by_brand(models)
+
+
+def _group_by_brand(models: list) -> str:
+    """['VW Polo V', 'VW Golf IV', 'BMW 3er'] → '▪ VW Polo, Golf\n▪ BMW 3er'"""
+    brand_models: dict = {}
+    seen: set = set()
+    for name in models:
+        parts = name.strip().split(None, 1)
+        if not parts:
+            continue
+        brand = parts[0]
+        model_full = parts[1] if len(parts) > 1 else ""
+        model_short = model_full.split()[0] if model_full else brand
+        key = f"{brand}:{model_short}"
+        if key in seen:
+            continue
+        seen.add(key)
+        brand_models.setdefault(brand, []).append(model_short)
+
+    lines = []
+    for brand, mods in list(brand_models.items())[:6]:
+        lines.append(f"▪ {brand} {', '.join(mods)}")
+    return "\n".join(lines)
 
 
 # ── Zustand варіації ──────────────────────────────────────────────────────────
@@ -208,9 +223,9 @@ import hashlib
 
 def _zustand(item_id: str) -> str:
     variants = [
-        "Guter gebrauchter Zustand.\nNormale Gebrauchsspuren vorhanden, keine Beschaedigungen.",
+        "Guter gebrauchter Zustand.\nNormale Gebrauchsspuren vorhanden, keine Beschädigungen.",
         "Gepflegter Gebrauchtartikel in gutem Zustand.\nKleinere Gebrauchsspuren sind vorhanden.",
-        "Guter Zustand fuer das Alter.\nNormale Gebrauchsspuren und kleinere Kratzer vorhanden.",
+        "Guter Zustand für das Alter.\nNormale Gebrauchsspuren und kleinere Kratzer vorhanden.",
     ]
     idx = int(hashlib.md5(str(item_id).encode()).hexdigest(), 16) % len(variants)
     return variants[idx]
@@ -240,7 +255,7 @@ def _col(label: str, value: str, width: int = 25) -> str:
 
 
 def _passend_lines(passend: str, pcd: str = "") -> str:
-    """Форматує блок 'Passend u.a. fuer' з окремими рядками через тире."""
+    """Форматує блок 'Passend u.a. für' з окремими рядками через тире."""
     if not passend:
         return ""
     cars = [line.lstrip("▪ ").strip() for line in passend.splitlines() if line.strip()]
@@ -325,15 +340,16 @@ def _post_reifen_a(item: dict, index_str: str) -> str:
     comment_block = f"\n{comment}\n" if comment else ""
 
     passend = _build_passend_reifen(grosse)
+    if not passend:
+        passend = _build_passend_section(item)
     if passend:
-        passend_block = f"\nPassend fuer viele Modelle, z. B.:\n{passend}\n"
+        lines = "\n".join(
+            f"  — {line.lstrip('▪ ').strip()}"
+            for line in passend.splitlines() if line.strip()
+        )
+        passend_block = f"\nPassend für viele Modelle, z. B.:\n{lines}\n"
     else:
-        passend_block = _build_passend_section(item)
-        if passend_block:
-            cars_inline = ", ".join(
-                line.lstrip("▪ ").strip() for line in passend_block.splitlines() if line.strip()
-            )
-            passend_block = f"\nPassend fuer viele Modelle, z. B.:\n{cars_inline} u. a.\n"
+        passend_block = ""
 
     title = _title_reifen(item)
     return (
@@ -345,14 +361,14 @@ def _post_reifen_a(item: dict, index_str: str) -> str:
         f"Profil ca. {profil} mm\n"
         f"{comment_block}\n"
         f"Die Reifen befinden sich in einem sehr guten gebrauchten Zustand.\n\n"
-        f"✅ Keine Beschaedigungen\n"
+        f"✅ Keine Beschädigungen\n"
         f"✅ Keine Schnitte\n"
-        f"✅ Gleichmaessiges Profil\n"
+        f"✅ Gleichmäßiges Profil\n"
         f"✅ Sofort einsatzbereit\n"
         f"{passend_block}\n"
-        f"✅ Montage moeglich\n"
-        f"✅ Abholung oder Lieferung moeglich\n\n"
-        f"Ausserdem haben wir eine grosse Auswahl an gebrauchten Reifen und Alufelgen auf Lager — fuer jedes Budget.\n\n"
+        f"✅ Montage möglich\n"
+        f"✅ Abholung oder Lieferung möglich\n\n"
+        f"Außerdem haben wir eine große Auswahl an gebrauchten Reifen und Alufelgen auf Lager – für jedes Budget.\n\n"
         f"Bei Fragen gerne melden.\n"
         f"Schnelle Antwort.\n\n"
         f"{tid}"
@@ -392,7 +408,7 @@ def _post_felgen_a(item: dict, passend: str) -> str:
     if loch:
         felg_lines.append(f"{loch}-Loch")
     if grosse:
-        felg_lines.append(f"Groesse: {grosse}")
+        felg_lines.append(f"Größe: {grosse}")
     felgendaten_block = "\n".join(felg_lines)
 
     zustand = _zustand(tid)
@@ -403,11 +419,11 @@ def _post_felgen_a(item: dict, passend: str) -> str:
         f"{felgendaten_block}\n\n\n"
         f"Zustand:\n"
         f"{zustand}\n\n\n"
-        f"Passend u.a. fuer:\n"
+        f"Passend u.a. für:\n"
         f"{passend_block}"
-        f"Bitte selbst pruefen, ob die Felgen zu Ihrem Fahrzeug passen.\n\n"
-        f"✅ Montage moeglich\n\n"
-        f"Grosse Auswahl an gebrauchten Reifen & Alufelgen laufend auf Lager.\n"
+        f"Bitte selbst prüfen, ob die Felgen zu Ihrem Fahrzeug passen.\n\n"
+        f"✅ Montage möglich\n\n"
+        f"Große Auswahl an gebrauchten Reifen & Alufelgen laufend auf Lager.\n"
         f"Bei Interesse gerne melden — schnelle Antwort!\n\n"
         f"{tid}"
     )
@@ -424,7 +440,8 @@ def _post_komplett_a(item: dict, index_str: str, passend: str) -> str:
     loch     = _fmt(item.get("lochzahl"))
     rmarke   = _fmt(item.get("marke"))
     rmodell  = _fmt(item.get("modell"))
-    grosse   = _full_grosse(item)
+    reifen_grosse = _full_grosse(item)       # розмір шини: "205/45 R17"
+    disk_grosse   = _felgen_grosse(item)     # розмір диска: "7Jx17"
     saison   = _fmt(item.get("saison"))
     dot      = _fmt(item.get("dot"))
     profil   = _fmt(item.get("profil_mm"))
@@ -452,8 +469,8 @@ def _post_komplett_a(item: dict, index_str: str, passend: str) -> str:
         felg_lines.append(f"DIA {dia}")
     if loch:
         felg_lines.append(f"{loch}-Loch")
-    if grosse:
-        felg_lines.append(f"Groesse: {grosse}")
+    if disk_grosse:
+        felg_lines.append(f"Größe: {disk_grosse}")   # 7Jx17, не 205/45 R17
     felgendaten_block = "\n".join(felg_lines)
 
     comment_block = f"\n{comment}\n" if comment else ""
@@ -465,17 +482,17 @@ def _post_komplett_a(item: dict, index_str: str, passend: str) -> str:
         f"{felgendaten_block}\n\n"
         f"Reifen:\n"
         f"{rmarke} {rmodell}\n"
-        f"{grosse} {index_str}\n"
+        f"{reifen_grosse} {index_str}\n"
         f"DOT {dot}\n"
         f"Profil: {profil} mm\n"
         f"{comment_block}\n\n"
         f"Zustand:\n"
         f"{zustand}\n\n\n"
-        f"Passend u.a. fuer:\n"
+        f"Passend u.a. für:\n"
         f"{passend_block}"
-        f"Bitte selbst pruefen, ob die Felgen zu Ihrem Fahrzeug passen.\n\n"
-        f"✅ Montage moeglich\n\n"
-        f"Grosse Auswahl an gebrauchten Reifen & Alufelgen laufend auf Lager.\n"
+        f"Bitte selbst prüfen, ob die Felgen zu Ihrem Fahrzeug passen.\n\n"
+        f"✅ Montage möglich\n\n"
+        f"Große Auswahl an gebrauchten Reifen & Alufelgen laufend auf Lager.\n"
         f"Bei Interesse gerne melden — schnelle Antwort!\n\n"
         f"{tid}"
     )
@@ -520,20 +537,20 @@ def _post_reifen_b(item: dict, index_str: str) -> str:
         f"Technische Daten:\n"
         f"{_col('Hersteller', marke, w)}\n"
         f"{_col('Modell', modell, w)}\n"
-        f"{_col('Groesse', grosse, w)}\n"
+        f"{_col('Größe', grosse, w)}\n"
         f"{_col('Saison', saison, w)}\n"
         f"{_col('Lastindex / Geschw.', f'{li} / {gi}' if li or gi else '', w)}\n"
         f"{_col('DOT', dot, w)}\n"
         f"{_col('Profil', f'ca. {profil} mm', w)}\n"
         f"{comment_block}"
         f"\n"
-        f"Alle {s} Reifen gleichmaessig abgefahren, keine Flicken, keine Risse.\n"
+        f"Alle {s} Reifen gleichmäßig abgefahren, keine Flicken, keine Risse.\n"
         f"\n"
-        f"Passend u.a. fuer:\n"
+        f"Passend u.a. für:\n"
         f"{passend_block}\n"
-        f"Kompatibilitaet bitte vor dem Kauf pruefen.\n"
+        f"Kompatibilität bitte vor dem Kauf prüfen.\n"
         f"\n"
-        f"Montage moeglich.\n"
+        f"Montage möglich.\n"
         f"Bei Interesse oder Fragen gerne melden.\n"
         f"\n"
         f"{tid}"
@@ -612,7 +629,8 @@ def _post_komplett_b(item: dict, index_str: str, passend: str) -> str:
     loch    = _fmt(item.get("lochzahl"))
     rmarke  = _fmt(item.get("marke"))
     rmodell = _fmt(item.get("modell"))
-    grosse  = _full_grosse(item)
+    reifen_grosse = _full_grosse(item)       # розмір шини: "205/45 R17"
+    disk_grosse   = _felgen_grosse(item)     # розмір диска: "7Jx17"
     saison  = _fmt(item.get("saison"))
     dot     = _fmt(item.get("dot"))
     profil  = _fmt(item.get("profil_mm"))
@@ -626,6 +644,10 @@ def _post_komplett_b(item: dict, index_str: str, passend: str) -> str:
 
     li = _get_li(item)
     gi = _get_gi(item)
+
+    # Розмір диска: якщо є felgen_grosse ("7Jx17") — показуємо його,
+    # інакше fallback на "zoll Zoll"
+    disk_grosse_display = disk_grosse if disk_grosse else f"{zoll} Zoll"
 
     passend_block = _passend_lines(passend, pcd)
     comment_block = f"\nHinweis: {comment}\n" if comment else ""
@@ -641,7 +663,7 @@ def _post_komplett_b(item: dict, index_str: str, passend: str) -> str:
         f"Felgen:\n"
         f"{_col('Hersteller', original + fmarke, w)}\n"
         + (f"{_col('Teilenummer', kba_str, w)}\n" if kba_str else "")
-        + f"{_col('Groesse', f'{zoll} Zoll', w)}\n"
+        + f"{_col('Größe', disk_grosse_display, w)}\n"   # 7Jx17, не 205/45 R17
         f"{_col('Lochkreis', pcd, w)}\n"
         f"{_col('Einpresstiefe', f'ET{et}', w)}\n"
         + (f"{_col('Nabenbohrung', f'{dia} mm', w)}\n" if dia else "")
@@ -650,7 +672,7 @@ def _post_komplett_b(item: dict, index_str: str, passend: str) -> str:
         f"Reifen:\n"
         f"{_col('Hersteller', rmarke, w)}\n"
         f"{_col('Modell', rmodell, w)}\n"
-        f"{_col('Groesse', grosse, w)}\n"
+        f"{_col('Größe', reifen_grosse, w)}\n"           # 205/45 R17
         f"{_col('Saison', saison, w)}\n"
         + (f"{_col('Lastindex / Geschw.', f'{li} / {gi}', w)}\n" if li or gi else "")
         + f"{_col('DOT', dot, w)}\n"
@@ -660,12 +682,11 @@ def _post_komplett_b(item: dict, index_str: str, passend: str) -> str:
         f"Zustand:\n"
         f"{zustand}\n"
         f"\n"
-        f"Passend u.a. fuer:\n"
+        f"Passend u.a. für:\n"
         f"{passend_block}\n"
-        f"  — Weitere Fahrzeuge mit Lochkreis {pcd}\n"
-        f"Kompatibilitaet bitte vor dem Kauf pruefen.\n"
+        f"Kompatibilität bitte vor dem Kauf prüfen.\n"
         f"\n"
-        f"Montage moeglich.\n"
+        f"Montage möglich.\n"
         f"Bei Interesse gerne melden.\n"
         f"\n"
         f"{tid}"
