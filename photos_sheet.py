@@ -181,31 +181,7 @@ def get_gallery_count(tire_id: str) -> int:
     return len(get_photos(tire_id, photo_type="gallery"))
 
 
-def get_photo_coverage() -> dict[str, dict]:
-    """
-    Індекс по Photos-аркушу: які ID пройшли через бота і чи є галерея / KA.
-    {"0082": {"has_quick": True, "gallery_count": 3, "ka_ready": 3}, ...}
-    """
-    index: dict[str, dict] = {}
-    try:
-        for row in _get_all_records_positional(_get_sheet()):
-            tid = str(row.get("Tire_ID", "")).strip().zfill(4)
-            if not tid.isdigit():
-                continue
-            entry = index.setdefault(
-                tid, {"has_quick": False, "gallery_count": 0, "ka_ready": 0}
-            )
-            ptype = (row.get("Type") or "").strip()
-            ka = str(row.get("KA_Ready") or "").strip().upper() in ("TRUE", "1", "YES")
-            if ptype == "quick":
-                entry["has_quick"] = True
-            elif ptype == "gallery":
-                entry["gallery_count"] += 1
-                if ka:
-                    entry["ka_ready"] += 1
-    except Exception as e:
-        logger.error(f"get_photo_coverage error: {e}")
-    return index
+def mark_used_in_post(tire_id: str) -> bool:
     """Позначає всі gallery-фото товару як Used_In_Post = TRUE"""
     try:
         sheet = _get_sheet()

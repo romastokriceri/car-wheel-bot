@@ -94,7 +94,7 @@ class StickerDesignV2Zebra:
 
     # ── QR ────────────────────────────────────────────────────────────────
     def _make_qr(self, tire: Tire) -> Image.Image:
-        url = f"https://t.me/{self.sc.bot_username}?start=info_{tire.id_str}"
+        url = self.sc.qr_url_for(tire)
         sz  = self.cfg.QR_SIZE
         try:
             import qrcode as qrc

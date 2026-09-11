@@ -141,10 +141,7 @@ class StickerConfig:
     qr_base_url: str = "https://wheel-ads.vercel.app/tire"
 
     def qr_url_for(self, tire: "Tire") -> str:
-        """Telegram deeplink — склад сканує QR і одразу бачить лот у боті."""
-        if self.bot_username:
-            user = self.bot_username.lstrip("@")
-            return f"https://t.me/{user}?start=info_{tire.id_str}"
+        """Картка на сайті — звідти «керування» відкриває Telegram WebApp."""
         return f"{self.qr_base_url.rstrip('/')}#{tire.id_str}"
 
     # Рамка та лінії

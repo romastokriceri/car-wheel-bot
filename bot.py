@@ -15,9 +15,11 @@ from telegram import (
     InlineKeyboardMarkup,
     InputMediaDocument,
     InputMediaPhoto,
+    MenuButtonWebApp,
     ReplyKeyboardMarkup,
     ReplyKeyboardRemove,
     Update,
+    WebAppInfo,
 )
 from telegram.error import BadRequest as TgBadRequest, NetworkError, TimedOut
 from telegram.ext import (
@@ -37,7 +39,7 @@ from cloudinary_handler import (
     get_folder_photo_index,
     folder_path,
 )
-from config import ALLOWED_USER_IDS, BOT_USERNAME, TELEGRAM_BOT_TOKEN
+from config import ALLOWED_USER_IDS, BOT_USERNAME, SITE_URL, TELEGRAM_BOT_TOKEN
 from image_processor import (
     process_photo_bytes,
     process_photo_from_url,
@@ -372,10 +374,21 @@ async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
             f"💶 {md_escape(str(tire.get('preis', '')))}\n"
             f"📸 Галерея: {gallery_cnt} фото"
         )
-        buttons = [[
+        buttons = []
+        # Сайт «керування» шле /start edit_XXXX — без WebApp кнопки Telegram
+        # просто відкриває чат і нічого далі не відбувається.
+        if payload.startswith("edit_"):
+            web_url = f"{SITE_URL.rstrip('/')}/tire?id={tire_id}"
+            buttons.append([
+                InlineKeyboardButton(
+                    "✏️ Відкрити картку",
+                    web_app=WebAppInfo(url=web_url),
+                )
+            ])
+        buttons.append([
             InlineKeyboardButton("📢 Пост", callback_data="menu_post"),
             InlineKeyboardButton("🏷 Наліпка", callback_data=f"print_{tire_id}"),
-        ]]
+        ])
         if payload.startswith("edit_") or _is_allowed(update):
             buttons.append([
                 InlineKeyboardButton("📸 Додати фото", callback_data="menu_addphoto"),
@@ -2894,6 +2907,15 @@ async def error_handler(update: object, ctx: ContextTypes.DEFAULT_TYPE) -> None:
 def main() -> None:
     async def _on_started(app: Application) -> None:
         logger.info(f"✅ CarWheel Bot started (@{app.bot.username})")
+        try:
+            await app.bot.set_chat_menu_button(
+                menu_button=MenuButtonWebApp(
+                    text="Склад",
+                    web_app=WebAppInfo(url=f"{SITE_URL.rstrip('/')}/tire"),
+                )
+            )
+        except Exception as e:
+            logger.warning("Не вдалось поставити Menu Button WebApp: %s", e)
 
     # concurrent_updates=True — БЕЗ цього PTB обробляє updates ОДИН ЗА ОДНИМ
     # по всьому боту (навіть з різних чатів): поки триває аналіз фото одного
