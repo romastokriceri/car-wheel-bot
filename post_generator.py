@@ -343,6 +343,7 @@ def _post_reifen_a(item: dict, index_str: str) -> str:
     modell     = _fmt(item.get("modell"))
     grosse     = _full_grosse(item)
     saison     = _fmt(item.get("saison"))
+    saison_label = saison + "reifen" if saison else "Reifen"
     dot        = _fmt(item.get("dot"))
     profil     = _fmt(item.get("profil_mm"))
     tid        = _fmt_id(item.get("id", ""))
@@ -751,3 +752,26 @@ def generate_kleinanzeigen_post(item: dict) -> str:
     variant_label = "A" if chosen is variants[0] else "B"
     logger.info(f"Post generated: ID={item.get('id')} type={item_type} variant={variant_label}")
     return chosen
+
+
+def kleinanzeigen_title(item: dict) -> str:
+    """Окремий Titel для форми KA (без тіла оголошення)."""
+    item_type = _detect_type(item)
+    if item_type == "felgen":
+        return " ".join(_title_felgen(item, _build_passend_section(item)).split())
+    if item_type == "komplettraeder":
+        return " ".join(_title_komplett(item, _build_passend_section(item)).split())
+    return " ".join(_title_reifen(item).split())
+
+
+def kleinanzeigen_description(item: dict) -> str:
+    """Текст без першого рядка-тайтла — у формі KA title окреме поле."""
+    full = generate_kleinanzeigen_post(item)
+    lines = full.splitlines()
+    if not lines:
+        return full
+    title = kleinanzeigen_title(item)
+    if lines[0].strip() == title.strip():
+        rest = "\n".join(lines[1:]).lstrip()
+        return rest or full
+    return full

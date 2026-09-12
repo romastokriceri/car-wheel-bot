@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "CarWheel → Kleinanzeigen",
+  "version": "1.0.0",
+  "description": "Заповнює форму Kleinanzeigen з чернетки бота (JSON).",
+  "action": {
+    "default_title": "CarWheel KA",
+    "default_popup": "popup.html"
+  },
+  "permissions": ["storage", "activeTab", "scripting", "clipboardRead"],
+  "host_permissions": [
+    "https://www.kleinanzeigen.de/*",
+    "https://kleinanzeigen.de/*",
+    "https://res.cloudinary.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["https://www.kleinanzeigen.de/*", "https://kleinanzeigen.de/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

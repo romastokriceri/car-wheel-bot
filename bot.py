@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import re
@@ -56,6 +57,7 @@ from photos_sheet import (
     mark_used_in_post,
     get_photo_coverage,
 )
+from kleinanzeigen_draft import build_kleinanzeigen_draft
 from post_generator import generate_kleinanzeigen_post
 from sheets import add_tire, add_felgen, get_recent_tires, get_tire_by_id, get_felgen_by_id, search_tires, join_grosse, join_felgen_grosse, get_all_ids
 from sheets import _get_sheet, get_next_id, update_tire_fields, find_size_brand_matches, set_status
@@ -929,6 +931,37 @@ async def _ask_set_count(msg, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     return ADD_SET
 
 
+async def _send_ka_draft(msg, item: dict, gallery_urls: list) -> None:
+    """JSON-чернетка + посилання на форму KA. Публікацію/оплату не робить."""
+    try:
+        draft = build_kleinanzeigen_draft(item, photo_urls=gallery_urls)
+        raw = json.dumps(draft, ensure_ascii=False, indent=2)
+        buf = BytesIO(raw.encode("utf-8"))
+        buf.name = filename = f"ka_{draft['id']}.json"
+        buf.seek(0)
+        hint = draft.get("category_hint") or ""
+        caption = (
+            f"🧩 Чернетка KA #{draft['id']}\n"
+            f"{draft['category_name']}\n"
+            f"{hint}\n"
+            f"{draft['title'][:80]}\n"
+            f"{draft['price']} € · PLZ {draft['zip'] or '—'}\n\n"
+            "Chrome: розширення ka_extension → завантаж цей JSON → "
+            "Neue Anzeige → «Заповнити вкладку». Оплату буста тицяєш сам."
+        )
+        await msg.reply_document(
+            document=buf,
+            filename=filename,
+            caption=caption[:1024],
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("🌐 Форма Kleinanzeigen", url=draft["form_url"]),
+            ]]),
+        )
+    except Exception as e:
+        logger.error(f"KA draft error: {e}", exc_info=True)
+        await msg.reply_text(f"⚠️ Чернетку KA не зібрав: {e}")
+
+
 async def _do_post_by_id(msg, raw_id: str) -> None:
     tire_id = raw_id.strip().zfill(4)
     tire = get_tire_by_id(tire_id) or get_felgen_by_id(tire_id)
@@ -999,6 +1032,7 @@ async def _do_post_by_id(msg, raw_id: str) -> None:
         parse_mode="Markdown",
         reply_markup=main_menu_keyboard(),
     )
+    await _send_ka_draft(msg, tire, gallery_urls)
 
 
 async def _do_sticker(msg, raw_id: str) -> None:
@@ -2814,6 +2848,7 @@ async def post_nophoto_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) 
         parse_mode="Markdown",
         reply_markup=main_menu_keyboard(),
     )
+    await _send_ka_draft(query.message, tire, [])
 
 
 async def print_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:

@@ -74,6 +74,14 @@ PCOL_KA_READY      = 9   # I  — JPEG 1600×1200 4:3 для Kleinanzeigen
 
 ACCOUNTING_SHEET_NAME = os.environ.get("ACCOUNTING_SHEET_NAME", "Бухгалтерія")
 
+# ── Kleinanzeigen (чернетка форми) ────────────────────────────────────────────
+KA_ZIP = os.environ.get("KA_ZIP", "").strip()
+KA_CITY = os.environ.get("KA_CITY", "").strip()
+KA_FORM_URL = os.environ.get(
+    "KA_FORM_URL",
+    "https://www.kleinanzeigen.de/p-anzeige-aufgeben.html",
+).strip()
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # Аркуш «Диски» (Згідно з твоїм актуальним скріном, де B — це ID)
 # ═══════════════════════════════════════════════════════════════════════════════
