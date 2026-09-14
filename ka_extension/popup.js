@@ -32,6 +32,20 @@ document.getElementById("clip").addEventListener("click", async () => {
   }
 });
 
+document.getElementById("copy").addEventListener("click", async () => {
+  const { kaDraft } = await chrome.storage.local.get("kaDraft");
+  if (!kaDraft) {
+    setStatus("Немає чернетки — спочатку файл або буфер");
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(JSON.stringify(kaDraft));
+    setStatus("JSON скопійовано");
+  } catch (err) {
+    setStatus("Не вдалось записати в буфер");
+  }
+});
+
 document.getElementById("fill").addEventListener("click", async () => {
   const { kaDraft } = await chrome.storage.local.get("kaDraft");
   if (!kaDraft) {

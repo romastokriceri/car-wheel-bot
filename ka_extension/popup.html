@@ -15,11 +15,12 @@
 </head>
 <body>
   <h1>CarWheel → Kleinanzeigen</h1>
-  <p>1. У Telegram збережи <code>ka_XXXX.json</code><br/>
-     2. Залогінься на KA → Neue Anzeige → категорія Reifen &amp; Felgen<br/>
-     3. Завантаж JSON і натисни «Заповнити вкладку»</p>
+  <p>1. У Telegram: <b>JSON у буфер</b> або збережи файл<br/>
+     2. Тут: буфер / файл → <b>Заповнити вкладку</b><br/>
+     3. KA: Neue Anzeige → Reifen &amp; Felgen</p>
   <input id="file" type="file" accept="application/json,.json" />
   <button id="fill">Заповнити вкладку</button>
+  <button id="copy" class="secondary">Скопіювати JSON</button>
   <button id="clip" class="secondary">Взяти JSON з буфера</button>
   <div id="status"></div>
   <script src="popup.js"></script>

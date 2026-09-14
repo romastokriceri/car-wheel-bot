@@ -30,6 +30,12 @@ FELGEN_SHEET_ID = os.environ.get("FELGEN_SHEET_ID", "") or GOOGLE_SHEETS_ID
 # ── AI ────────────────────────────────────────────────────────────────────────
 GEMINI_API_KEY    = os.environ["GEMINI_API_KEY"]
 ANTHROPIC_API_KEY = os.environ["ANTHROPIC_API_KEY"]
+# Дешевше за 2.5-flash: gemini-2.5-flash-lite (гірше читає дрібні штампи).
+VISION_MODEL = os.environ.get("VISION_MODEL", "gemini-2.5-flash").strip()
+# 2+ фото → один колаж у Flash (1 картинка в білінг). Pro лишає окремі кадри.
+VISION_COLLAGE = os.environ.get("VISION_COLLAGE", "1").strip().lower() not in (
+    "0", "false", "no", "off",
+)
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Аркуш «Tires»

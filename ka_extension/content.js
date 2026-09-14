@@ -129,7 +129,8 @@ function ensureBar() {
     "padding:10px 14px;border-radius:12px;font:13px/1.3 sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.3);";
   bar.innerHTML =
     '<div style="margin-bottom:6px">CarWheel KA</div>' +
-    '<button id="carwheel-ka-fill" style="padding:6px 10px;border:0;border-radius:8px;cursor:pointer">Заповнити з чернетки</button>';
+    '<button id="carwheel-ka-fill" style="padding:6px 10px;border:0;border-radius:8px;cursor:pointer;margin-right:6px">Заповнити</button>' +
+    '<button id="carwheel-ka-copy" style="padding:6px 10px;border:0;border-radius:8px;cursor:pointer">JSON</button>';
   document.body.appendChild(bar);
   document.getElementById("carwheel-ka-fill").addEventListener("click", async () => {
     const { kaDraft } = await chrome.storage.local.get("kaDraft");
@@ -146,6 +147,19 @@ function ensureBar() {
       "\nФото: " + r.photos +
       "\n\nПеревір категорію і оплати буст сам."
     );
+  });
+  document.getElementById("carwheel-ka-copy").addEventListener("click", async () => {
+    const { kaDraft } = await chrome.storage.local.get("kaDraft");
+    if (!kaDraft) {
+      alert("Немає чернетки.");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(kaDraft));
+      alert("JSON у буфері");
+    } catch (e) {
+      alert("Не вдалось скопіювати");
+    }
   });
 }
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import json
 import logging
 import os
@@ -946,16 +947,21 @@ async def _send_ka_draft(msg, item: dict, gallery_urls: list) -> None:
             f"{hint}\n"
             f"{draft['title'][:80]}\n"
             f"{draft['price']} € · PLZ {draft['zip'] or '—'}\n\n"
-            "Chrome: розширення ka_extension → завантаж цей JSON → "
-            "Neue Anzeige → «Заповнити вкладку». Оплату буста тицяєш сам."
+            "Розширення: «Взяти JSON з буфера» або завантаж файл. "
+            "Оплату буста тицяєш сам."
         )
         await msg.reply_document(
             document=buf,
             filename=filename,
             caption=caption[:1024],
-            reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton("🌐 Форма Kleinanzeigen", url=draft["form_url"]),
-            ]]),
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("🌐 Форма Kleinanzeigen", url=draft["form_url"])],
+                [InlineKeyboardButton("📋 JSON у буфер", callback_data=f"ka_json_{draft['id']}")],
+                [
+                    InlineKeyboardButton("◀️ Назад", callback_data="menu_post"),
+                    InlineKeyboardButton("◀️ Меню", callback_data="menu_back"),
+                ],
+            ]),
         )
     except Exception as e:
         logger.error(f"KA draft error: {e}", exc_info=True)
@@ -990,12 +996,19 @@ async def _do_post_by_id(msg, raw_id: str) -> None:
             reply_markup=InlineKeyboardMarkup([[
                 InlineKeyboardButton("✍️ Пост без фото", callback_data=f"post_nophoto_{tire_id}"),
                 InlineKeyboardButton("📸 Додати фото",   callback_data="menu_addphoto"),
+                InlineKeyboardButton("◀️ Назад",         callback_data="menu_post"),
                 InlineKeyboardButton("◀️ Меню",          callback_data="menu_back"),
             ]]),
         )
         return
 
-    await msg.reply_text("✍️ Генерую текст посту...")
+    await msg.reply_text(
+        "✍️ Генерую текст посту...",
+        reply_markup=InlineKeyboardMarkup([[
+            InlineKeyboardButton("◀️ Назад", callback_data="menu_post"),
+            InlineKeyboardButton("◀️ Меню", callback_data="menu_back"),
+        ]]),
+    )
     tire["gallery_urls"] = gallery_urls
     post_text = generate_kleinanzeigen_post(tire)
     await msg.reply_text(post_text)
@@ -1003,16 +1016,26 @@ async def _do_post_by_id(msg, raw_id: str) -> None:
     # ── Завантажуємо фото з Cloudinary і надсилаємо як файли (без стиснення) ──
     await msg.reply_text(f"📥 Завантажую {len(gallery_urls)} фото з Cloudinary…")
     media: list[InputMediaDocument] = []
+
+    async def _fetch_ka_photo(client: httpx.AsyncClient, i: int, url: str):
+        resp = await client.get(url)
+        resp.raise_for_status()
+        buf = BytesIO(resp.content)
+        buf.name = f"img_{i + 1}.jpg"
+        return InputMediaDocument(media=buf)
+
     async with httpx.AsyncClient(timeout=30) as client:
-        for i, url in enumerate(gallery_urls):
-            try:
-                resp = await client.get(url)
-                resp.raise_for_status()
-                buf = BytesIO(resp.content)
-                buf.name = f"img_{i + 1}.jpg"
-                media.append(InputMediaDocument(media=buf))
-            except Exception as exc:
-                logger.warning(f"Не вдалося завантажити фото {i + 1}/{len(gallery_urls)} ({url}): {exc}")
+        fetched = await asyncio.gather(
+            *[_fetch_ka_photo(client, i, url) for i, url in enumerate(gallery_urls)],
+            return_exceptions=True,
+        )
+    for i, item in enumerate(fetched):
+        if isinstance(item, Exception):
+            logger.warning(
+                f"Не вдалося завантажити фото {i + 1}/{len(gallery_urls)} ({gallery_urls[i]}): {item}"
+            )
+            continue
+        media.append(item)
 
     if not media:
         await msg.reply_text(
@@ -1120,11 +1143,14 @@ async def add_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         "💡 _Дрібні штампи (ET/IS, KBA) краще читаються, якщо надіслати як файл (Document)_\n\n"
         "_/cancel — повернутись у меню_"
     )
+    kb = back_keyboard()
     if update.callback_query:
         await update.callback_query.answer()
-        await update.callback_query.edit_message_text(text, parse_mode="Markdown")
+        await update.callback_query.edit_message_text(
+            text, parse_mode="Markdown", reply_markup=kb,
+        )
     else:
-        await update.message.reply_text(text, parse_mode="Markdown")
+        await update.message.reply_text(text, parse_mode="Markdown", reply_markup=kb)
     return ADD_PHOTO
 
 
@@ -1192,7 +1218,7 @@ async def batch_done(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     async def _analyze_one(photo_bytes: bytes):
         async with sem:
             try:
-                vis_bytes = prepare_for_vision(photo_bytes)
+                vis_bytes = await asyncio.to_thread(prepare_for_vision, photo_bytes)
                 return await analyze_tire_photo([vis_bytes])
             except Exception as e:
                 logger.error(f"batch_done: analyze error: {e}", exc_info=True)
@@ -1333,7 +1359,7 @@ async def add_got_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         ctx.user_data["photo_bytes"] = photo_bytes  # перше фото → quick в Cloudinary
 
     vis: list[bytes] = ctx.user_data.setdefault("photos_vision", [])
-    vis.append(prepare_for_vision(photo_bytes))
+    vis.append(await asyncio.to_thread(prepare_for_vision, photo_bytes))
 
     n = len(raw)
     await update.message.reply_text(
@@ -1361,7 +1387,7 @@ async def add_more_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     if len(raw) < 4:
         raw.append(photo_bytes)
         vis: list[bytes] = ctx.user_data.setdefault("photos_vision", [])
-        vis.append(prepare_for_vision(photo_bytes))
+        vis.append(await asyncio.to_thread(prepare_for_vision, photo_bytes))
 
     n = len(raw)
     suffix = " _(максимум досягнуто)_" if n >= 4 else ""
@@ -2626,7 +2652,7 @@ async def process_got_document(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -
 
 
 async def _send_processed(msg, ctx: ContextTypes.DEFAULT_TYPE, photo_bytes: bytes) -> int:
-    result = process_photo_bytes(photo_bytes)
+    result = await asyncio.to_thread(process_photo_bytes, photo_bytes)
     if not result:
         await msg.reply_text("❌ Не вдалось обробити фото. Спробуй ще.")
         return PROCESS_WAIT
@@ -2830,6 +2856,36 @@ async def cmd_print(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
 
 # ── Спеціальні callbacks ──────────────────────────────────────────────────────
 
+async def ka_json_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    """Кидає JSON текстом — довге натискання → копіювати → розширення з буфера."""
+    query = update.callback_query
+    await query.answer()
+    if not _is_allowed(update):
+        return
+    tire_id = query.data.replace("ka_json_", "").zfill(4)
+    tire = get_tire_by_id(tire_id) or get_felgen_by_id(tire_id)
+    if not tire:
+        await query.message.reply_text(f"❌ Товар #{tire_id} не знайдено.")
+        return
+    urls = get_gallery_urls(tire_id) or get_only_gallery_urls(tire_id)
+    draft = build_kleinanzeigen_draft(tire, photo_urls=urls)
+    raw = json.dumps(draft, ensure_ascii=False, separators=(",", ":"))
+    if len(raw) <= 3500:
+        await query.message.reply_text(
+            "Скопіюй повідомлення нижче → у розширенні «Взяти JSON з буфера».\n"
+            f"<pre>{html.escape(raw)}</pre>",
+            parse_mode="HTML",
+        )
+        return
+    buf = BytesIO(json.dumps(draft, ensure_ascii=False, indent=2).encode("utf-8"))
+    buf.name = f"ka_{tire_id}.json"
+    await query.message.reply_document(
+        document=buf,
+        filename=buf.name,
+        caption="JSON завеликий для чату — відкрий файл і скопіюй увесь текст.",
+    )
+
+
 async def post_nophoto_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     await query.answer()
@@ -2840,7 +2896,13 @@ async def post_nophoto_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) 
     if not tire:
         await query.message.reply_text(f"❌ Товар #{tire_id} не знайдено.")
         return
-    await query.message.reply_text("✍️ Генерую текст посту...")
+    await query.message.reply_text(
+        "✍️ Генерую текст посту...",
+        reply_markup=InlineKeyboardMarkup([[
+            InlineKeyboardButton("◀️ Назад", callback_data="menu_post"),
+            InlineKeyboardButton("◀️ Меню", callback_data="menu_back"),
+        ]]),
+    )
     post_text = generate_kleinanzeigen_post(tire)
     await query.message.reply_text(post_text)
     await query.message.reply_text(
@@ -3106,6 +3168,7 @@ def main() -> None:
     app.add_handler(CallbackQueryHandler(info_callback,         pattern="^info_(notbot|nophoto|stats|grau)$"))
     app.add_handler(CallbackQueryHandler(print_callback,        pattern=r"^print_\d+$"))
     app.add_handler(CallbackQueryHandler(post_nophoto_callback, pattern=r"^post_nophoto_"))
+    app.add_handler(CallbackQueryHandler(ka_json_callback, pattern=r"^ka_json_\d+$"))
 
     # ── Команди ───────────────────────────────────────────────────────────────
     app.add_handler(CommandHandler("start",       cmd_start))

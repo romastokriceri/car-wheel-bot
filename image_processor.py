@@ -110,6 +110,34 @@ def prepare_for_vision(photo_bytes: bytes) -> bytes:
         return photo_bytes   # fallback — оригінал краще ніж нічого
 
 
+def compose_vision_contact_sheet(photos: list[bytes], cell: int = 768) -> bytes:
+    """
+    2×2 колаж для Gemini: кілька ракурсів як ОДНЕ зображення (дешевше/швидше).
+    PDF не вигідніший — API все одно тарифікує сторінки як окремі кадри.
+    """
+    thumbs: list[Image.Image] = []
+    for b in photos[:4]:
+        try:
+            img = _to_rgb(_open(b))
+        except Exception:
+            continue
+        img.thumbnail((cell - 12, cell - 12), Image.LANCZOS)
+        thumbs.append(img)
+    if not thumbs:
+        return photos[0] if photos else b""
+    if len(thumbs) == 1:
+        return _to_jpeg(thumbs[0], quality=80)
+
+    cols = 2
+    rows = 2 if len(thumbs) > 2 else 1
+    canvas = Image.new("RGB", (cols * cell, rows * cell), (18, 18, 18))
+    for i, img in enumerate(thumbs):
+        x = (i % cols) * cell + (cell - img.width) // 2
+        y = (i // cols) * cell + (cell - img.height) // 2
+        canvas.paste(img, (x, y))
+    return _to_jpeg(canvas, quality=82)
+
+
 # ── 2. Для Cloudinary (add_tire): оригінал, resize, без підсилення ────────────
 
 def prepare_for_cloudinary(photo_bytes: bytes) -> bytes:

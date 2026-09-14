@@ -39,14 +39,14 @@ from google.api_core.exceptions import (
 )
 from PIL import Image
 
-from config import GEMINI_API_KEY
+from config import GEMINI_API_KEY, VISION_COLLAGE, VISION_MODEL
 
 logger = logging.getLogger(__name__)
 
 genai.configure(api_key=GEMINI_API_KEY)
 
-# Flash — швидкий аналіз зображення (за замовчуванням)
-_model_vision = genai.GenerativeModel("gemini-2.5-flash")
+# Flash — швидкий аналіз зображення (за замовчуванням; можна flash-lite через VISION_MODEL)
+_model_vision = genai.GenerativeModel(VISION_MODEL)
 # Pro — точний аналіз (викликається вручну через кнопку)
 _model_vision_pro = genai.GenerativeModel("gemini-2.5-pro")
 # Flash — для парсингу тексту в JSON (швидко, без зображення)
@@ -224,8 +224,8 @@ _GEN_CONFIG = genai.types.GenerationConfig(
 # Підтримує 1–4 зображення одного колеса з різних ракурсів
 _PROMPT_VISION = """\
 Ти — технічний експерт з автомобільних дисків та шин.
-Тобі надано {n} фото одного і того ж колеса/шини з різних ракурсів.
-Зістав усі фото разом і розкажи ВСЕ що бачиш.
+Тобі надано {n} фото одного і того ж колеса/шини з різних ракурсів{collage_note}.
+Зістав усі кадри разом і розкажи ВСЕ що бачиш.
 
 СПОЧАТКУ, перед аналізом самого диска/шини, перевір ОКРЕМИМ пунктом, чи є
 в кадрі:
@@ -559,12 +559,31 @@ async def _run_pipeline(photos_raw: list[bytes], vision_model: genai.GenerativeM
     regex-фолбек (_fallback_parse_from_text), щоб не втрачати вже отриманий
     результат Етапу 1.
     """
-    images = [_enhance_for_ocr(Image.open(io.BytesIO(b))) for b in photos_raw]
-    n = len(images)
-    logger.info("Vision: аналіз %d фото (модель: %s)", n, vision_model.model_name)
+    n_src = len(photos_raw)
+    use_collage = (
+        VISION_COLLAGE
+        and n_src > 1
+        and "pro" not in (vision_model.model_name or "")
+    )
+    if use_collage:
+        from image_processor import compose_vision_contact_sheet
+        sheet = await asyncio.to_thread(compose_vision_contact_sheet, photos_raw)
+        images = [await asyncio.to_thread(_enhance_for_ocr, Image.open(io.BytesIO(sheet)))]
+        collage_note = (
+            f" (усі {n_src} кадри зведені в ОДИН колаж 2×2; читай кожну клітинку окремо)"
+        )
+        logger.info("Vision: колаж з %d фото → 1 зображення (%s)", n_src, vision_model.model_name)
+    else:
+        enhanced = await asyncio.gather(*[
+            asyncio.to_thread(_enhance_for_ocr, Image.open(io.BytesIO(b)))
+            for b in photos_raw
+        ])
+        images = list(enhanced)
+        collage_note = ""
+        logger.info("Vision: аналіз %d фото (модель: %s)", n_src, vision_model.model_name)
 
-    # Етап 1: вільний аналіз зображень (дорогий виклик — картинки, 1 повтор)
-    prompt_vision = _PROMPT_VISION.format(n=n)
+    n = n_src
+    prompt_vision = _PROMPT_VISION.format(n=n, collage_note=collage_note)
     timeout = 300 if "pro" in vision_model.model_name else 60
     resp1 = await _call_model_with_retry(
         vision_model,
