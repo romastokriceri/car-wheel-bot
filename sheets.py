@@ -318,6 +318,7 @@ _FIELD_COL_MAP: dict[str, int] = {
     "einkaufspreis": COL_EINKAUF_PR,
     "preis":         COL_PREIS,
     "client":        COL_CLIENT,
+    "verkaufsdatum": COL_VERKAUF_DAT,
     "belastung":     COL_BELASTUNG,
     "geschw":        COL_GESCHW,
 }

@@ -67,6 +67,7 @@ from sticker_generator import StickerConfig, StickerGenerator
 from sticker_generator import Tire as StickerTire
 from valuation import value_item_async, format_valuation_summary
 from vision import analyze_tire_photo, format_tire_summary, format_disk_summary, format_komplett_summary
+from voice_handler import handle_voice, voice_confirm_callback
 from wheel_database import (
     format_car_search_report,
     format_fitment_report,
@@ -3169,6 +3170,14 @@ def main() -> None:
     app.add_handler(CallbackQueryHandler(print_callback,        pattern=r"^print_\d+$"))
     app.add_handler(CallbackQueryHandler(post_nophoto_callback, pattern=r"^post_nophoto_"))
     app.add_handler(CallbackQueryHandler(ka_json_callback, pattern=r"^ka_json_\d+$"))
+    app.add_handler(CallbackQueryHandler(voice_confirm_callback, pattern=r"^voice_(ok|no)_\d+$"))
+    app.add_handler(MessageHandler(filters.VOICE | filters.VIDEO_NOTE, handle_voice))
+    app.add_handler(
+        MessageHandler(
+            filters.UpdateType.CHANNEL_POST & (filters.VOICE | filters.VIDEO_NOTE),
+            handle_voice,
+        )
+    )
 
     # ── Команди ───────────────────────────────────────────────────────────────
     app.add_handler(CommandHandler("start",       cmd_start))

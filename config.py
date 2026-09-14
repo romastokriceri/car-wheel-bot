@@ -16,6 +16,17 @@ ALLOWED_USER_IDS: list[int] = [
 ]
 ALLOWED_USER_ID: int = ALLOWED_USER_IDS[0] if ALLOWED_USER_IDS else 0
 
+_raw_voice_chats = os.getenv("VOICE_CHAT_IDS", "")
+VOICE_CHAT_IDS: list[int] = [
+    int(x) for x in _raw_voice_chats.split(",") if x.strip().lstrip("-").isdigit()
+]
+
+WHISPER_MODEL   = os.environ.get("WHISPER_MODEL", "small").strip()
+WHISPER_DEVICE  = os.environ.get("WHISPER_DEVICE", "cpu").strip()
+WHISPER_COMPUTE = os.environ.get("WHISPER_COMPUTE", "int8").strip()
+# Порожньо = авто (uk/de/en/ru). Можна зафіксувати: uk, de, en, ru.
+WHISPER_LANGUAGE = os.environ.get("WHISPER_LANGUAGE", "").strip() or None
+
 # ── Cloudinary ────────────────────────────────────────────────────────────────
 CLOUDINARY_CLOUD_NAME = os.environ["CLOUDINARY_CLOUD_NAME"]
 CLOUDINARY_API_KEY    = os.environ["CLOUDINARY_API_KEY"]
