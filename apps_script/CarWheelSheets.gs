@@ -202,6 +202,10 @@ var T_CLIENT     = 17;  // R — Client
 var T_DATUM_VERK = 18;  // S — Verkaufsdatum
 var T_DATUM_EINK = 19;  // T — Einkaufsdatum
 var T_PHOTO      = 20;  // U — Photo_Folder
+var T_MARKT_MIN  = 21;  // V — Markt_min
+var T_MARKT_ZIEL = 22;  // W — Markt_ziel
+var T_MARKT_MAX  = 23;  // X — Markt_max
+var T_MARKT_SRC  = 24;  // Y — Markt_src
 
 var COL_STATUS         = 2;   // B — Status (1-based)
 var COL_DATE_SOLD      = 19;  // S — Verkaufsdatum (1-based)
@@ -376,6 +380,16 @@ function onEdit(e) {
    var curEinkauf = sheet.getRange(row, T_EINKAUF + 1).getValue();
    var curVerkauf = sheet.getRange(row, T_VERKAUF + 1).getValue();
    syncDiskPricesFromTires(tId, curEinkauf, curVerkauf);
+ }
+
+ // ── 3b. Підсвітка Preis vs Markt_* ──
+ if (sheetName === SOURCE && (
+     col === (T_VERKAUF + 1) ||
+     col === (T_MARKT_MIN + 1) ||
+     col === (T_MARKT_ZIEL + 1) ||
+     col === (T_MARKT_MAX + 1)
+ )) {
+   try { highlightPreisRow_(sheet, row); } catch (hlErr) {}
  }
 
  // ── 4. Автосинхронізація → Зведена_База / Шини_сайт ──
@@ -655,11 +669,14 @@ function archiveSoldAll() {
 // =============================================================================
 function onOpen() {
  try { ensureAccountingSheet(); } catch (e) {}
+ try { ensureMarktHeaders_(); } catch (e) {}
  var menu = SpreadsheetApp.getUi().createMenu("🔧 Reifen-Tools")
    .addItem("📦 Архівувати продані (шини + диски)", "archiveSoldAll")
    .addItem("📊 Оновити Dashboard", "updateDashboard")
    .addItem("💶 Синхронізувати ціни (Tires → Диски)", "syncAllDiskPricesFromTires")
-   .addItem("📒 Створити аркуш Бухгалтерія", "ensureAccountingSheet");
+   .addItem("📒 Створити аркуш Бухгалтерія", "ensureAccountingSheet")
+   .addItem("🎯 Підсвітити Preis vs ринок", "preisMarktHighlight")
+   .addItem("📐 Заповнити Markt_* (формула, без AI)", "marktBandsAuffuellenFormula");
 
  if (typeof syncAllToUnified === "function") {
    menu.addItem("🔄 Синхронізувати → Зведена_База", "syncAllToUnified");
@@ -2609,4 +2626,111 @@ function dryRunPreview() {
  Object.keys(byTire).sort(function(a, b) { return (+a) - (+b); }).forEach(function(id) {
    Logger.log("  #" + id + ": " + byTire[id].join(", "));
  });
+}
+
+
+// =============================================================================
+//  🎯 Markt_* — підсвітка Preis (занизько / ок / зависоко)
+//  Колонки V–Y: Markt_min / Markt_ziel / Markt_max / Markt_src
+//  Пише бот після Gemini або меню «Заповнити Markt_* (формула)».
+// =============================================================================
+
+var MARKT_FG_LOW  = "#b8860b"; // жовтий/золотий текст — нижче ринку
+var MARKT_FG_OK   = "#1b7a3d"; // зелений текст — у діапазоні
+var MARKT_FG_HIGH = "#c62828"; // червоний текст — вище ринку
+var MARKT_FG_CLR  = null;      // скинути до стандартного
+
+function ensureMarktHeaders_() {
+ var ss = SpreadsheetApp.getActiveSpreadsheet();
+ var sheet = ss.getSheetByName(SOURCE);
+ if (!sheet) return;
+ var headers = [
+   [T_MARKT_MIN + 1, "Markt_min"],
+   [T_MARKT_ZIEL + 1, "Markt_ziel"],
+   [T_MARKT_MAX + 1, "Markt_max"],
+   [T_MARKT_SRC + 1, "Markt_src"]
+ ];
+ for (var i = 0; i < headers.length; i++) {
+   var col = headers[i][0];
+   var name = headers[i][1];
+   var cell = sheet.getRange(1, col);
+   if (!String(cell.getValue() || "").trim()) cell.setValue(name);
+ }
+}
+
+function highlightPreisRow_(sheet, row) {
+ var preis = parsePrice(sheet.getRange(row, T_VERKAUF + 1).getValue());
+ var lo = parsePrice(sheet.getRange(row, T_MARKT_MIN + 1).getValue());
+ var hi = parsePrice(sheet.getRange(row, T_MARKT_MAX + 1).getValue());
+ var cell = sheet.getRange(row, T_VERKAUF + 1);
+ // Текст, не фон; старий фон знімаємо, якщо був.
+ cell.setBackground(null);
+ if (!(lo > 0) || !(hi > 0) || !(preis > 0)) {
+   cell.setFontColor(MARKT_FG_CLR);
+   cell.setFontWeight("normal");
+   return;
+ }
+ if (preis < lo) {
+   cell.setFontColor(MARKT_FG_LOW).setFontWeight("bold");
+ } else if (preis > hi) {
+   cell.setFontColor(MARKT_FG_HIGH).setFontWeight("bold");
+ } else {
+   cell.setFontColor(MARKT_FG_OK).setFontWeight("bold");
+ }
+}
+
+/** Меню: підсвітити всі Preis у Tires за Markt_*. */
+function preisMarktHighlight() {
+ ensureMarktHeaders_();
+ var ss = SpreadsheetApp.getActiveSpreadsheet();
+ var sheet = ss.getSheetByName(SOURCE);
+ if (!sheet || sheet.getLastRow() < 3) {
+   SpreadsheetApp.getUi().alert("Немає даних у Tires.");
+   return;
+ }
+ var last = sheet.getLastRow();
+ for (var r = 3; r <= last; r++) {
+   highlightPreisRow_(sheet, r);
+ }
+ SpreadsheetApp.getUi().alert("Готово: Preis підсвічено по Markt_* (" + (last - 2) + " рядків).");
+}
+
+/**
+ * Меню: для активних лотів без Markt_* — проста формула по радіусу
+ * (без Gemini, щоб не навантажувати бот). Потім підсвітка.
+ */
+function marktBandsAuffuellenFormula() {
+ ensureMarktHeaders_();
+ var ss = SpreadsheetApp.getActiveSpreadsheet();
+ var sheet = ss.getSheetByName(SOURCE);
+ if (!sheet || sheet.getLastRow() < 3) return;
+
+ var baseByR = {15: 100, 16: 160, 17: 250, 18: 380, 19: 550, 20: 650};
+ var last = sheet.getLastRow();
+ var filled = 0;
+ for (var r = 3; r <= last; r++) {
+   var status = String(sheet.getRange(r, T_STATUS + 1).getValue() || "").toLowerCase();
+   if (isSoldStatus(status)) continue;
+   var hasZiel = parsePrice(sheet.getRange(r, T_MARKT_ZIEL + 1).getValue()) > 0;
+   if (hasZiel) continue;
+
+   var zoll = String(sheet.getRange(r, T_ZOLL + 1).getValue() || "");
+   var grosse = String(sheet.getRange(r, T_GROSSE + 1).getValue() || "");
+   var m = (zoll + " " + grosse).toUpperCase().match(/R\s*(\d{2})/);
+   if (!m) continue;
+   var radius = parseInt(m[1], 10);
+   var base = baseByR[radius] || 200;
+   var marke = String(sheet.getRange(r, T_MARKE + 1).getValue() || "").toLowerCase();
+   var mult = 1.0;
+   if (/michelin|continental|pirelli|goodyear|bridgestone/.test(marke)) mult = 1.2;
+   else if (/triangle|linglong|wanli|goodride|imperial/.test(marke)) mult = 0.8;
+   var ziel = Math.round(base * mult);
+   sheet.getRange(r, T_MARKT_MIN + 1).setValue(Math.round(ziel * 0.85));
+   sheet.getRange(r, T_MARKT_ZIEL + 1).setValue(ziel);
+   sheet.getRange(r, T_MARKT_MAX + 1).setValue(Math.round(ziel * 1.15));
+   sheet.getRange(r, T_MARKT_SRC + 1).setValue("formula");
+   filled++;
+ }
+ preisMarktHighlight();
+ SpreadsheetApp.getUi().alert("Заповнено формулою: " + filled + " рядків (без AI).");
 }

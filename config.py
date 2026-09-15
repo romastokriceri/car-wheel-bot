@@ -73,6 +73,11 @@ COL_CLIENT       = 18  # R  — Client
 COL_VERKAUF_DAT  = 19  # S  — Verkaufsdatum
 COL_EINKAUF_DAT  = 20  # T  — Einkaufsdatum
 COL_PHOTO        = 21  # U  — Photo_Folder
+# Ринковий діапазон (AI на «Вірно» або легкий парсер у фоні). Заголовки за іменем.
+COL_MARKT_MIN    = 22  # V  — Markt_min
+COL_MARKT_ZIEL   = 23  # W  — Markt_ziel
+COL_MARKT_MAX    = 24  # X  — Markt_max
+COL_MARKT_SRC    = 25  # Y  — Markt_src (gemini / formula / hybrid)
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Аркуш «Photos»

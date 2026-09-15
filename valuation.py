@@ -35,7 +35,9 @@ from __future__ import annotations
 import json
 import logging
 import re
+from datetime import date
 from typing import Any, Optional
+from urllib.parse import quote_plus
 
 import google.generativeai as genai
 
@@ -46,6 +48,9 @@ from config import (
     COL_GROSSE,
     COL_FELGENTYP,
     COL_DOT,
+    COL_SAISON,
+    COL_SET,
+    COL_DURCHSCHNITT,
     COL_COMMENT,
     COL_PREIS,
     COL_STATUS,
@@ -274,21 +279,108 @@ def _parse_radius(raw: str) -> Optional[int]:
 
 # ── Comps з внутрішньої таблиці ─────────────────────────────────────────────
 
+_RADIUS_BASE_EUR = {15: 100, 16: 160, 17: 250, 18: 380, 19: 550, 20: 650, 21: 750}
+
+_PREMIUM_BRANDS = {
+    "michelin", "continental", "pirelli", "goodyear", "bridgestone",
+}
+_MID_BRANDS = {
+    "hankook", "falken", "kumho", "nokian", "yokohama", "dunlop", "uniroyal",
+}
+
+
+def _norm_size(grosse: str, felgentyp: str = "") -> str:
+    g = re.sub(r"\s+", "", (grosse or "").upper())
+    f = re.sub(r"\s+", "", (felgentyp or "").upper())
+    if f and f not in g:
+        return f"{g}{f}"
+    return g
+
+
+def _norm_season(raw: str) -> str:
+    s = (raw or "").strip().lower()
+    if any(x in s for x in ("winter", "зима", "winterreifen")):
+        return "winter"
+    if any(x in s for x in ("sommer", "літо", "summer")):
+        return "summer"
+    if any(x in s for x in ("ganz", "всесез", "all", "4s")):
+        return "all"
+    return s
+
+
+def _brand_tier_mult(marke: str) -> float:
+    m = (marke or "").strip().lower()
+    if any(b in m for b in _PREMIUM_BRANDS):
+        return 1.2
+    if any(b in m for b in _MID_BRANDS):
+        return 1.0
+    return 0.8
+
+
+def _tread_mult(mm: Optional[float]) -> float:
+    if mm is None:
+        return 1.0
+    if mm >= 6.5:
+        return 1.2
+    if mm >= 5.0:
+        return 1.0
+    if mm >= 4.0:
+        return 0.75
+    return 0.5
+
+
+def _score_comp(item: dict, row_meta: dict) -> int:
+    """Скільки характеристик збігається — вищий бал = кращий comp для промпту."""
+    score = 0
+    item_r = item.get("radius")
+    if item_r is not None and row_meta.get("radius") is not None:
+        diff = abs(int(item_r) - int(row_meta["radius"]))
+        if diff == 0:
+            score += 40
+        elif diff == 1:
+            score += 15
+        else:
+            return -1
+
+    item_size = _norm_size(str(item.get("tire_dimensions") or ""), "")
+    row_size = row_meta.get("size_norm") or ""
+    if item_size and row_size:
+        if item_size == row_size:
+            score += 35
+        elif item_size[:5] == row_size[:5]:  # 205/55 ≈ той самий профайл
+            score += 15
+
+    item_brand = (item.get("tire_brand_model") or "").strip().lower()
+    row_brand = (row_meta.get("marke") or "").strip().lower()
+    if item_brand and row_brand:
+        if item_brand in row_brand or row_brand in item_brand:
+            score += 20
+        elif item_brand.split()[0] == row_brand.split()[0]:
+            score += 10
+
+    is_s = _norm_season(str(item.get("season") or ""))
+    rs = _norm_season(row_meta.get("saison") or "")
+    if is_s and rs and is_s == rs:
+        score += 15
+
+    if row_meta.get("is_sold"):
+        score += 10
+    return score
+
+
 def get_comparable_sales(
     radius: int,
     radius_tolerance: int = 1,
     marke_filter: Optional[str] = None,
     include_active_listings: bool = True,
     limit: int = 10,
+    item: Optional[dict] = None,
 ) -> list[dict]:
     """
-    Витягує порівнянні позиції (продані в пріоритеті) з листа "Tires" за
-    радіусом обода (+/- radius_tolerance), опційно фільтруючи за маркою.
+    Порівнянні позиції з листа Tires.
 
-    Повертає список dict у форматі поля `comparable_sales` для промпту.
-    Продані позиції йдуть першими, відсортовані за датою продажу (новіші
-    вище); активні лістинги (якщо include_active_listings=True) додаються
-    в кінець як слабший сигнал.
+    Якщо передано item — ранжуємо за розміром / маркою / сезоном / sold,
+    а не лише за радіусом. Продані йдуть вище при рівному балі.
     """
     try:
         sheet = _get_sheet()
@@ -304,12 +396,13 @@ def get_comparable_sales(
         idx = col - 1
         return row[idx].strip() if idx < len(row) else ""
 
-    sold: list[dict] = []
-    active: list[dict] = []
+    scored: list[tuple[int, dict]] = []
+    item = item or {"radius": radius}
 
     for row in all_values[1:]:
         felgentyp = cell(row, COL_FELGENTYP)
-        row_radius = _parse_radius(felgentyp) or _parse_radius(cell(row, COL_GROSSE))
+        grosse = cell(row, COL_GROSSE)
+        row_radius = _parse_radius(felgentyp) or _parse_radius(grosse)
         if row_radius is None or abs(row_radius - radius) > radius_tolerance:
             continue
 
@@ -326,35 +419,213 @@ def get_comparable_sales(
         is_sold = bool(verkauf_dat) or any(
             kw in status_cell for kw in ("продано", "sold", "verkauft")
         )
+        if not include_active_listings and not is_sold:
+            continue
+
+        meta = {
+            "radius": row_radius,
+            "marke": marke,
+            "saison": cell(row, COL_SAISON),
+            "size_norm": _norm_size(grosse, felgentyp),
+            "is_sold": is_sold,
+        }
+        score = _score_comp(item, meta)
+        if score < 0:
+            continue
 
         comp = {
             "source": "internal_sheet",
             "title": " ".join(
-                p for p in (marke, cell(row, COL_MODELL), cell(row, COL_GROSSE), felgentyp) if p
+                p for p in (marke, cell(row, COL_MODELL), grosse, felgentyp) if p
             ),
             "price_eur": price,
             "status": "sold" if is_sold else "active_listing",
             "date": verkauf_dat or None,
             "days_on_market": None,
             "radius": row_radius,
+            "season": meta["saison"],
+            "size": meta["size_norm"],
+            "set": cell(row, COL_SET),
+            "tread_mm": cell(row, COL_DURCHSCHNITT),
             "condition_summary": cell(row, COL_COMMENT) or f"DOT {cell(row, COL_DOT)}",
+            "_score": score,
         }
-        (sold if is_sold else active).append(comp)
+        scored.append((score, comp))
 
-    sold.sort(key=lambda c: c["date"] or "", reverse=True)
+    scored.sort(key=lambda x: (x[0], x[1].get("date") or ""), reverse=True)
+    result = [c for _, c in scored[:limit]]
+    for c in result:
+        c.pop("_score", None)
+    return result
 
-    result = sold if include_active_listings else sold
-    if include_active_listings:
-        result = sold + active
 
-    return result[:limit]
+def formula_anchor_eur(item: dict) -> float:
+    """Базовий якір без AI (матриця радіуса × бренд × протектор)."""
+    try:
+        radius = int(item.get("radius") or 0)
+    except (TypeError, ValueError):
+        radius = 0
+    base = _RADIUS_BASE_EUR.get(radius)
+    if base is None and radius:
+        # інтерполяція між сусідніми
+        keys = sorted(_RADIUS_BASE_EUR)
+        lo = max((k for k in keys if k <= radius), default=keys[0])
+        hi = min((k for k in keys if k >= radius), default=keys[-1])
+        if lo == hi:
+            base = _RADIUS_BASE_EUR[lo]
+        else:
+            t = (radius - lo) / (hi - lo)
+            base = _RADIUS_BASE_EUR[lo] * (1 - t) + _RADIUS_BASE_EUR[hi] * t
+    if not base:
+        base = 200.0
+
+    brand = str(item.get("tire_brand_model") or item.get("rim_brand_model") or "")
+    mult = _brand_tier_mult(brand)
+    try:
+        tread = float(str(item.get("tread_depth_mm") or "").replace(",", "."))
+    except ValueError:
+        tread = None
+    mult *= _tread_mult(tread)
+
+    season = _norm_season(str(item.get("season") or ""))
+    # зимою в сезон + трохи, влітку на зиму −
+    month = date.today().month
+    if season == "winter" and month in (10, 11, 12, 1, 2, 3):
+        mult *= 1.08
+    elif season == "summer" and month in (4, 5, 6, 7, 8, 9):
+        mult *= 1.05
+    elif season == "winter" and month in (5, 6, 7, 8):
+        mult *= 0.9
+
+    return round(base * mult, 0)
+
+
+def suggest_price_band(
+    item: dict,
+    comparable_sales: Optional[list[dict]] = None,
+    auto_fetch_comps: bool = True,
+) -> dict:
+    """
+    Легкий парсер без Gemini: медіана близьких comps + формула як sanity.
+
+    Для швидкого орієнтира в боті (паралельно з AI) і для підсвітки в Sheets.
+    Повертає: min, target, max, method, comps_used, comps.
+    """
+    radius = item.get("radius")
+    try:
+        radius_int = int(radius) if radius is not None else None
+    except (TypeError, ValueError):
+        radius_int = None
+
+    if comparable_sales is None and auto_fetch_comps and radius_int:
+        comparable_sales = get_comparable_sales(radius_int, item=item, limit=12)
+    comps = comparable_sales or []
+
+    prices = [float(c["price_eur"]) for c in comps if c.get("price_eur") is not None]
+    formula = formula_anchor_eur(item)
+
+    if len(prices) >= 2:
+        prices_sorted = sorted(prices)
+        mid = len(prices_sorted) // 2
+        if len(prices_sorted) % 2:
+            median = prices_sorted[mid]
+        else:
+            median = (prices_sorted[mid - 1] + prices_sorted[mid]) / 2
+        # відкидаємо грубі викиди >2× від медіани
+        tight = [p for p in prices_sorted if abs(p - median) <= max(40, median * 0.45)]
+        if len(tight) >= 2:
+            prices_sorted = tight
+            mid = len(prices_sorted) // 2
+            median = (
+                prices_sorted[mid]
+                if len(prices_sorted) % 2
+                else (prices_sorted[mid - 1] + prices_sorted[mid]) / 2
+            )
+        # гібрид: трохи тягнемо до формули, якщо медіана далеко
+        if formula and abs(median - formula) > formula * 0.5:
+            target = round(0.7 * median + 0.3 * formula, 0)
+            method = "hybrid"
+        else:
+            target = round(median, 0)
+            method = "comps"
+        lo = round(min(prices_sorted) * 0.95, 0)
+        hi = round(max(prices_sorted) * 1.05, 0)
+    elif len(prices) == 1:
+        target = round(0.6 * prices[0] + 0.4 * formula, 0)
+        lo = round(min(prices[0], formula) * 0.9, 0)
+        hi = round(max(prices[0], formula) * 1.1, 0)
+        method = "hybrid"
+    else:
+        target = formula
+        lo = round(formula * 0.85, 0)
+        hi = round(formula * 1.15, 0)
+        method = "formula"
+
+    if lo > target:
+        lo = round(target * 0.9, 0)
+    if hi < target:
+        hi = round(target * 1.1, 0)
+
+    return {
+        "estimated_min_price_eur": int(lo),
+        "estimated_target_price_eur": int(target),
+        "estimated_max_price_eur": int(hi),
+        "pricing_method": method,
+        "comps_used_count": len(prices),
+        "comps": comps[:8],
+        "formula_anchor_eur": int(formula),
+    }
+
+
+def market_search_urls(item: dict) -> dict[str, str]:
+    """Посилання на пошук KA / eBay за розміром — людина або розширення може звірити."""
+    size = _norm_size(str(item.get("tire_dimensions") or ""), "")
+    brand = (item.get("tire_brand_model") or "").strip()
+    season = str(item.get("season") or "").strip()
+    q_parts = [p for p in (brand.split()[0] if brand else "", size, season) if p]
+    q = " ".join(q_parts) or size or "Reifen"
+    return {
+        "kleinanzeigen": (
+            "https://www.kleinanzeigen.de/s-suchen.html"
+            f"?keywords={quote_plus(q)}&categoryId=223&sortingField=SORTING_DATE"
+        ),
+        "ebay": (
+            "https://www.ebay.de/sch/i.html"
+            f"?_nkw={quote_plus(q + ' Reifen')}&_sacat=179679&LH_Sold=1&LH_Complete=1"
+        ),
+    }
+
+
+def format_quick_band(band: dict, item: Optional[dict] = None) -> str:
+    if not band:
+        return ""
+    urls = market_search_urls(item or {})
+    lines = [
+        "⚡ *Швидкий орієнтир* _(без AI, ваші comps + формула)_",
+        f"🔹 {band.get('estimated_min_price_eur')}–"
+        f"{band.get('estimated_max_price_eur')} € · ціль *{band.get('estimated_target_price_eur')} €*",
+        f"📊 {band.get('pricing_method')} · {band.get('comps_used_count', 0)} comps",
+        f"[KA пошук]({urls['kleinanzeigen']}) · [eBay sold]({urls['ebay']})",
+    ]
+    return "\n".join(lines)
 
 
 # ── Виклик Gemini ────────────────────────────────────────────────────────
 
 def _build_user_message(item: dict, comparable_sales: list[dict]) -> str:
+    urls = market_search_urls(item)
     return json.dumps(
-        {"item": item, "comparable_sales": comparable_sales},
+        {
+            "item": item,
+            "comparable_sales": comparable_sales,
+            "market_search_urls": urls,
+            "instruction": (
+                "Primary comps are from the seller's own sheet. "
+                "Also apply German KA / eBay Kleinanzeigen market knowledge "
+                "for the same size, brand tier, season and tread. "
+                "Use market_search_urls only as context of what a human would check."
+            ),
+        },
         ensure_ascii=False,
     )
 
@@ -366,7 +637,7 @@ def value_item(
 ) -> dict:
     """
     Синхронна оцінка. Якщо comparable_sales не передано і auto_fetch_comps=True,
-    сам підтягує comps з таблиці по item["radius"].
+    сам підтягує comps з таблиці по item["radius"] з ранжуванням за характеристиками.
 
     Повертає розпарсений dict за схемою з _SYSTEM_PROMPT, або {} при помилці.
     """
@@ -376,7 +647,9 @@ def value_item(
             radius_int = int(radius) if radius is not None else None
         except (TypeError, ValueError):
             radius_int = None
-        comparable_sales = get_comparable_sales(radius_int) if radius_int else []
+        comparable_sales = (
+            get_comparable_sales(radius_int, item=item) if radius_int else []
+        )
     comparable_sales = comparable_sales or []
 
     try:
@@ -404,6 +677,11 @@ async def value_item_async(
     return await asyncio.to_thread(value_item, item, comparable_sales, auto_fetch_comps)
 
 
+async def suggest_price_band_async(item: dict, **kw) -> dict:
+    import asyncio
+    return await asyncio.to_thread(suggest_price_band, item, **kw)
+
+
 # ── Форматер для Telegram (у стилі vision.py format_*_summary) ─────────────
 
 def format_valuation_summary(data: dict) -> str:
@@ -416,7 +694,7 @@ def format_valuation_summary(data: dict) -> str:
     factors = data.get("pricing_factors_applied", [])
 
     lines = [
-        "💰 *Оцінка вартості*",
+        "💰 *Оцінка вартості* _(Gemini · ринок KA/eBay + ваші comps)_",
         "",
         f"🔹 Мін: *{vs.get('estimated_min_price_eur', '—')} €*",
         f"🔹 Ціль: *{vs.get('estimated_target_price_eur', '—')} €*",
@@ -432,6 +710,20 @@ def format_valuation_summary(data: dict) -> str:
         lines.append("📌 Фактори:")
         lines += [f"  • {f}" for f in factors]
     return "\n".join(lines)
+
+
+def band_from_valuation(data: dict, source: str = "gemini") -> dict:
+    """Нормалізує результат Gemini у той самий формат, що suggest_price_band."""
+    vs = (data or {}).get("valuation_summary") or {}
+    if not vs:
+        return {}
+    return {
+        "estimated_min_price_eur": vs.get("estimated_min_price_eur"),
+        "estimated_target_price_eur": vs.get("estimated_target_price_eur"),
+        "estimated_max_price_eur": vs.get("estimated_max_price_eur"),
+        "pricing_method": source,
+        "comps_used_count": (data.get("comp_analysis") or {}).get("comps_used_count", 0),
+    }
 
 
 # ╔══════════════════════════════════════════════════════════╗
@@ -451,6 +743,7 @@ if __name__ == "__main__":
         "season": "Winter",
         "condition_notes": "легкі подряпини на 1 диску, без структурних пошкоджень",
     }
+    print("quick band:", json.dumps(suggest_price_band(sample_item, auto_fetch_comps=False), ensure_ascii=False, indent=2))
     result = value_item(sample_item)
     print(json.dumps(result, indent=2, ensure_ascii=False))
     print()

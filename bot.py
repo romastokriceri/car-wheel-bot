@@ -62,10 +62,17 @@ from kleinanzeigen_draft import build_kleinanzeigen_draft
 from post_generator import generate_kleinanzeigen_post
 from sheets import add_tire, add_felgen, get_recent_tires, get_tire_by_id, get_felgen_by_id, search_tires, join_grosse, join_felgen_grosse, get_all_ids
 from sheets import _get_sheet, get_next_id, update_tire_fields, find_size_brand_matches, set_status
-from sheets import set_photo_folder, get_stock_stats, add_expense, list_recent_expenses
+from sheets import set_photo_folder, get_stock_stats, add_expense, list_recent_expenses, set_market_band
 from sticker_generator import StickerConfig, StickerGenerator
 from sticker_generator import Tire as StickerTire
-from valuation import value_item_async, format_valuation_summary
+from valuation import (
+    value_item_async,
+    format_valuation_summary,
+    suggest_price_band_async,
+    format_quick_band,
+    band_from_valuation,
+    market_search_urls,
+)
 from vision import analyze_tire_photo, format_tire_summary, format_disk_summary, format_komplett_summary
 from voice_handler import handle_voice, voice_confirm_callback
 from wheel_database import (
@@ -950,10 +957,29 @@ async def _do_value(msg, raw_id: str) -> None:
     }
 
     await msg.reply_text("⏳ Рахую оцінку...")
-    result = await value_item_async(item)
+    quick_task = asyncio.create_task(suggest_price_band_async(item))
+    gemini_task = asyncio.create_task(value_item_async(item))
+    quick = await quick_task
+    if quick.get("estimated_target_price_eur") is not None:
+        await msg.reply_text(
+            format_quick_band(quick, item),
+            parse_mode="Markdown",
+            disable_web_page_preview=True,
+        )
+    result = await gemini_task
+    band = band_from_valuation(result) or quick
+    if band and tire_id:
+        try:
+            set_market_band(tire_id, band, source=(band.get("pricing_method") or "gemini"))
+        except Exception as e:
+            logger.warning("set_market_band after /value: %s", e)
+    urls = market_search_urls(item)
+    summary = format_valuation_summary(result)
+    summary += f"\n\n[KA пошук]({urls['kleinanzeigen']}) · [eBay sold]({urls['ebay']})"
     await msg.reply_text(
-        format_valuation_summary(result),
+        summary,
         parse_mode="Markdown",
+        disable_web_page_preview=True,
         reply_markup=InlineKeyboardMarkup([[
             InlineKeyboardButton("💰 Ще раз", callback_data="menu_value"),
             InlineKeyboardButton("◀️ Меню",   callback_data="menu_back"),
@@ -1823,8 +1849,19 @@ async def add_confirm_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -
 
         await query.edit_message_text("⏳ Рахую оцінку...")
         item = _build_valuation_item(ctx)
-        valuation = await value_item_async(item)
+        # Швидкий орієнтир (comps + формула) паралельно з Gemini — не блокує AI.
+        quick_task = asyncio.create_task(suggest_price_band_async(item))
+        gemini_task = asyncio.create_task(value_item_async(item))
+        quick = await quick_task
+        if quick.get("estimated_target_price_eur") is not None:
+            await query.message.reply_text(
+                format_quick_band(quick, item) + "\n\n_Gemini уточнює по ринку KA/eBay…_",
+                parse_mode="Markdown",
+                disable_web_page_preview=True,
+            )
+        valuation = await gemini_task
         vs = valuation.get("valuation_summary") if valuation else None
+        ctx.user_data["market_band"] = band_from_valuation(valuation) or quick
 
         if vs and vs.get("estimated_target_price_eur") is not None:
             target = vs["estimated_target_price_eur"]
@@ -1836,25 +1873,43 @@ async def add_confirm_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -
             ctx.user_data["suggested_price"] = target_str
 
             range_line = f"\n_Діапазон: {vmin}–{vmax}€_" if vmin is not None and vmax is not None else ""
+            urls = market_search_urls(item)
             await query.message.reply_text(
-                f"💰 *Автооцінка {label}: {target_str}€*{range_line}\n\n"
+                f"💰 *Автооцінка {label}: {target_str}€*{range_line}\n"
+                f"_Gemini · comps з таблиці + ринок KA/eBay_\n"
+                f"[KA пошук]({urls['kleinanzeigen']}) · [eBay sold]({urls['ebay']})\n\n"
                 f"Прийняти або введи свою ціну (тільки число, наприклад `140`):",
                 parse_mode="Markdown",
+                disable_web_page_preview=True,
                 reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton(f"✅ Прийняти {target_str}€", callback_data="price_accept")],
                     [InlineKeyboardButton("❌ Скасувати", callback_data="menu_back")],
                 ]),
             )
         else:
-            # Автооцінка не вдалась (немає comps / помилка Gemini) — не блокуємо
-            # збереження лота, просимо ввести ціну вручну, як і раніше.
-            await query.message.reply_text(
-                f"💶 Автооцінка недоступна. Введи ціну {label} (тільки число, наприклад: `140`)",
-                parse_mode="Markdown",
-                reply_markup=InlineKeyboardMarkup([[
-                    InlineKeyboardButton("❌ Скасувати", callback_data="menu_back"),
-                ]]),
-            )
+            # Автооцінка не вдалась — пропонуємо швидкий орієнтир, якщо є.
+            qb = ctx.user_data.get("market_band") or quick
+            if qb.get("estimated_target_price_eur") is not None:
+                t = qb["estimated_target_price_eur"]
+                ctx.user_data["suggested_price"] = str(int(t))
+                await query.message.reply_text(
+                    f"💶 Gemini недоступний. Швидкий орієнтир: *{int(t)}€* "
+                    f"({qb.get('estimated_min_price_eur')}–{qb.get('estimated_max_price_eur')}€).\n"
+                    f"Прийняти або введи свою ціну:",
+                    parse_mode="Markdown",
+                    reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton(f"✅ Прийняти {int(t)}€", callback_data="price_accept")],
+                        [InlineKeyboardButton("❌ Скасувати", callback_data="menu_back")],
+                    ]),
+                )
+            else:
+                await query.message.reply_text(
+                    f"💶 Автооцінка недоступна. Введи ціну {label} (тільки число, наприклад: `140`)",
+                    parse_mode="Markdown",
+                    reply_markup=InlineKeyboardMarkup([[
+                        InlineKeyboardButton("❌ Скасувати", callback_data="menu_back"),
+                    ]]),
+                )
         return ADD_PRICE
 
     # ── Виправити: для komplett — питаємо шина / диск / тип ──────────────────
@@ -2396,8 +2451,28 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, for
     if force_status:
         set_status(saved_id, force_status)
 
+    # Ринковий діапазон у таблицю (для підсвітки Preis) — лише якщо є рядок у Tires
+    band = ctx.user_data.get("market_band")
+    if band and item_type != "felge":
+        try:
+            set_market_band(saved_id, band, source=band.get("pricing_method") or "gemini")
+        except Exception as e:
+            logger.warning("set_market_band after save: %s", e)
+
     is_last_in_batch = not ctx.user_data.get("batch_queue")
     status_note = "\n🩶 Статус: *сірий* (резерв, не рекламувати окремо)" if force_status else ""
+    price_note = ""
+    if band and band.get("estimated_target_price_eur") is not None:
+        try:
+            p = float(str(price).replace(",", "."))
+            lo = float(band["estimated_min_price_eur"])
+            hi = float(band["estimated_max_price_eur"])
+            if p < lo:
+                price_note = f"\n⚠️ Ціна *нижче* ринку ({int(lo)}–{int(hi)}€)"
+            elif p > hi:
+                price_note = f"\n⚠️ Ціна *вище* ринку ({int(lo)}–{int(hi)}€)"
+        except (TypeError, ValueError):
+            pass
     await bot.send_message(
         chat_id=chat_id,
         text=(
@@ -2405,7 +2480,7 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, for
             f"{type_emoji} {description}\n"
             f"🔹 Ціна: {price}€ | {set_count}x\n"
             f"📸 Швидке фото збережено"
-            f"{status_note}\n\n"
+            f"{status_note}{price_note}\n\n"
             f"Додати гарні фото: /addphoto {saved_id}"
         ),
         parse_mode="Markdown",

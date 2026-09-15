@@ -13,6 +13,7 @@ from config import (
     COL_DOT, COL_SAISON, COL_SET, COL_DURCHSCHNITT,
     COL_FELGEN, COL_COMMENT, COL_EINKAUF_PR, COL_PREIS, COL_CLIENT,
     COL_VERKAUF_DAT, COL_EINKAUF_DAT, COL_PHOTO,
+    COL_MARKT_MIN, COL_MARKT_ZIEL, COL_MARKT_MAX, COL_MARKT_SRC,
     COL_BELASTUNG, COL_GESCHW,
     FCOL_STATUS, FCOL_ID, FCOL_MARKE, FCOL_MODELL, FCOL_SET,
     FCOL_EINKAUF_PR, FCOL_VERKAUF_PR,
@@ -321,7 +322,57 @@ _FIELD_COL_MAP: dict[str, int] = {
     "verkaufsdatum": COL_VERKAUF_DAT,
     "belastung":     COL_BELASTUNG,
     "geschw":        COL_GESCHW,
+    "markt_min":     COL_MARKT_MIN,
+    "markt_ziel":    COL_MARKT_ZIEL,
+    "markt_max":     COL_MARKT_MAX,
+    "markt_src":     COL_MARKT_SRC,
 }
+
+
+_MARKT_HEADERS = {
+    COL_MARKT_MIN:  "Markt_min",
+    COL_MARKT_ZIEL: "Markt_ziel",
+    COL_MARKT_MAX:  "Markt_max",
+    COL_MARKT_SRC:  "Markt_src",
+}
+
+
+def ensure_markt_headers(sheet=None) -> None:
+    """Дописує заголовки Markt_* у рядок 1, якщо колонок ще немає."""
+    sheet = sheet or _get_sheet()
+    try:
+        header = sheet.row_values(1)
+        for col, name in _MARKT_HEADERS.items():
+            idx = col - 1
+            while len(header) <= idx:
+                header.append("")
+            if not (header[idx] or "").strip():
+                sheet.update_cell(1, col, name)
+                header[idx] = name
+    except Exception as e:
+        logger.warning("ensure_markt_headers: %s", e)
+
+
+def set_market_band(tire_id: str, band: dict, source: str | None = None) -> bool:
+    """
+    Пише ринковий діапазон у Tires після оцінки (Gemini або легкий парсер).
+    band: ключі estimated_*_price_eur як у valuation.suggest_price_band / Gemini.
+    """
+    if not band:
+        return False
+    src = source or band.get("pricing_method") or "gemini"
+    updates = {
+        "markt_min":  band.get("estimated_min_price_eur"),
+        "markt_ziel": band.get("estimated_target_price_eur"),
+        "markt_max":  band.get("estimated_max_price_eur"),
+        "markt_src":  src,
+    }
+    try:
+        ensure_markt_headers()
+        return update_tire_fields(tire_id, updates)
+    except Exception as e:
+        logger.error("set_market_band error: %s", e)
+        return False
 
 
 def update_tire_fields(tire_id: str, updates: dict) -> bool:
