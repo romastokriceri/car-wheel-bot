@@ -182,13 +182,89 @@ def auth(func):
     return wrapper
 
 
+def _plain_text(text: str) -> str:
+    return re.sub(r"[*_`\\]", "", text or "")
+
+
+async def _answer_query(query) -> None:
+    if query is None:
+        return
+    try:
+        await query.answer()
+    except Exception:
+        pass
+
+
 async def _safe_edit(query, text: str, **kw) -> None:
-    """edit_message_text що мовчки ігнорує 'Message is not modified'."""
+    """Оновити повідомлення під кнопкою.
+
+    Telegram не вміє edit_message_text на фото/документі (наліпка, JSON KA).
+    Тоді пробуємо caption, інакше нове повідомлення — без винятку в чат.
+    """
+    if query is None:
+        return
+    markup = kw.get("reply_markup")
+
+    async def _reply_new() -> None:
+        msg = getattr(query, "message", None)
+        if msg is None:
+            return
+        try:
+            await query.edit_message_reply_markup(reply_markup=None)
+        except Exception:
+            pass
+        try:
+            await msg.reply_text(text, **kw)
+        except TgBadRequest as e:
+            err = str(e).lower()
+            if "parse" in err or "entities" in err:
+                try:
+                    await msg.reply_text(_plain_text(text), reply_markup=markup)
+                    return
+                except Exception as e2:
+                    logger.warning("reply after parse error: %s", e2)
+                    return
+            logger.warning("Не вдалось показати меню після кнопки: %s", e)
+        except Exception as e:
+            logger.warning("Не вдалось показати меню після кнопки: %s", e)
+
     try:
         await query.edit_message_text(text, **kw)
+        return
     except TgBadRequest as e:
-        if "not modified" not in str(e).lower():
-            raise
+        err = str(e).lower()
+        if "not modified" in err:
+            return
+        if "parse" in err or "entities" in err:
+            try:
+                await query.edit_message_text(_plain_text(text), reply_markup=markup)
+                return
+            except TgBadRequest:
+                pass
+    except Exception as e:
+        logger.warning("_safe_edit text: %s", e)
+
+    try:
+        cap = text if len(text) <= 1024 else text[:1020] + "…"
+        await query.edit_message_caption(caption=cap, **kw)
+        return
+    except TgBadRequest as e:
+        err = str(e).lower()
+        if "not modified" in err:
+            return
+        if "parse" in err or "entities" in err:
+            try:
+                await query.edit_message_caption(
+                    caption=_plain_text(text)[:1024],
+                    reply_markup=markup,
+                )
+                return
+            except TgBadRequest:
+                pass
+    except Exception as e:
+        logger.warning("_safe_edit caption: %s", e)
+
+    await _reply_new()
 
 
 def md_escape(text: str) -> str:
@@ -417,12 +493,16 @@ async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
 
 async def menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
-    await query.answer()
+    await _answer_query(query)
 
     if not _is_allowed(update):
         return
 
     data = query.data
+    if data == "menu_back":
+        ctx.user_data.clear()
+    else:
+        ctx.user_data.pop("awaiting", None)
 
     if data == "menu_back":
         await show_main_menu(update)
@@ -554,6 +634,10 @@ async def menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
             parse_mode="Markdown",
             reply_markup=back_keyboard(),
         )
+
+    else:
+        # menu_add / menu_addphoto тощо з «залиплої» клавіатури під час іншої дії
+        await show_main_menu(update)
 
 # ── Інфо: діагностика (не пройшли через бота / не сфотографовано) ────────────
 
@@ -1146,9 +1230,9 @@ async def add_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     )
     kb = back_keyboard()
     if update.callback_query:
-        await update.callback_query.answer()
-        await update.callback_query.edit_message_text(
-            text, parse_mode="Markdown", reply_markup=kb,
+        await _answer_query(update.callback_query)
+        await _safe_edit(
+            update.callback_query, text, parse_mode="Markdown", reply_markup=kb,
         )
     else:
         await update.message.reply_text(text, parse_mode="Markdown", reply_markup=kb)
@@ -1177,10 +1261,15 @@ async def batch_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         "_/cancel — скасувати_"
     )
     if update.callback_query:
-        await update.callback_query.answer()
-        await update.callback_query.edit_message_text(text, parse_mode="Markdown")
+        await _answer_query(update.callback_query)
+        await _safe_edit(
+            update.callback_query, text, parse_mode="Markdown",
+            reply_markup=back_keyboard(),
+        )
     else:
-        await update.message.reply_text(text, parse_mode="Markdown")
+        await update.message.reply_text(
+            text, parse_mode="Markdown", reply_markup=back_keyboard(),
+        )
     return BATCH_COLLECT
 
 
@@ -2038,7 +2127,7 @@ async def _show_summary_with_confirm(source, ctx: ContextTypes.DEFAULT_TYPE) -> 
     keyboard = confirm_keyboard("✅ Вірно", save_data="confirm_ok")
     text = f"Оновлено:\n\n{_meta_lines(ctx)}{summary}\n\n_Дані вірні?_"
     if hasattr(source, "edit_message_text"):
-        await source.edit_message_text(text, parse_mode="Markdown", reply_markup=keyboard)
+        await _safe_edit(source, text, parse_mode="Markdown", reply_markup=keyboard)
     else:
         await source.reply_text(text, parse_mode="Markdown", reply_markup=keyboard)
 
@@ -2332,14 +2421,19 @@ async def addphoto_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     args = ctx.args
 
     if update.callback_query:
-        await update.callback_query.answer()
-        await update.callback_query.edit_message_text(text, parse_mode="Markdown")
+        await _answer_query(update.callback_query)
+        await _safe_edit(
+            update.callback_query, text, parse_mode="Markdown",
+            reply_markup=back_keyboard(),
+        )
         return GALLERY_ID
 
     if args:
         return await _gallery_start(update, ctx, args[0])
 
-    await update.message.reply_text(text, parse_mode="Markdown")
+    await update.message.reply_text(
+        text, parse_mode="Markdown", reply_markup=back_keyboard(),
+    )
     return GALLERY_ID
 
 
@@ -2458,14 +2552,19 @@ async def importphoto_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> i
     )
     args = ctx.args
     if update.callback_query:
-        await update.callback_query.answer()
-        await update.callback_query.edit_message_text(text, parse_mode="Markdown")
+        await _answer_query(update.callback_query)
+        await _safe_edit(
+            update.callback_query, text, parse_mode="Markdown",
+            reply_markup=back_keyboard(),
+        )
         return IMPORT_ID
 
     if args:
         return await _import_got_id(update, ctx, args[0])
 
-    await update.message.reply_text(text, parse_mode="Markdown")
+    await update.message.reply_text(
+        text, parse_mode="Markdown", reply_markup=back_keyboard(),
+    )
     return IMPORT_ID
 
 
@@ -2620,10 +2719,15 @@ async def process_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         "/done — завершити"
     )
     if update.callback_query:
-        await update.callback_query.answer()
-        await update.callback_query.edit_message_text(text, parse_mode="Markdown")
+        await _answer_query(update.callback_query)
+        await _safe_edit(
+            update.callback_query, text, parse_mode="Markdown",
+            reply_markup=back_keyboard(),
+        )
     else:
-        await update.message.reply_text(text, parse_mode="Markdown")
+        await update.message.reply_text(
+            text, parse_mode="Markdown", reply_markup=back_keyboard(),
+        )
     return PROCESS_WAIT
 
 
@@ -2944,11 +3048,23 @@ async def print_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None
         await query.message.reply_text(f"❌ Помилка друку: {e}", reply_markup=back_keyboard())
 
 async def cancel_via_menu(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
-    """Вихід з будь-якого стану через кнопку ◀️ Меню."""
-    query = update.callback_query
-    await query.answer()
+    """Вихід з будь-якого стану через ◀️ Меню / Назад / пункти головного меню."""
     ctx.user_data.clear()
-    await show_main_menu(update, "🚗 *CarWheel Bot*\nОберіть дію:")
+    try:
+        await menu_callback(update, ctx)
+    except Exception:
+        logger.exception("Навігація з розмови")
+        query = update.callback_query
+        msg = getattr(query, "message", None) if query else None
+        if msg is not None:
+            try:
+                await msg.reply_text(
+                    "🚗 *CarWheel Bot*\nОберіть дію:",
+                    parse_mode="Markdown",
+                    reply_markup=main_menu_keyboard(),
+                )
+            except Exception:
+                pass
     return ConversationHandler.END
 
 
@@ -2986,6 +3102,23 @@ async def error_handler(update: object, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         logger.warning(f"Мережева помилка (ігнорується): {err}")
         return
     logger.error("Необроблена помилка:", exc_info=err)
+
+    # Типові збої edit після ◀️ Меню / Назад на фото й JSON — уже оброблені
+    # у _safe_edit; якщо щось проскочило, не спамимо «Сталася помилка».
+    err_s = str(err).lower()
+    if isinstance(err, TgBadRequest) and any(
+        s in err_s
+        for s in (
+            "not modified",
+            "there is no text in the message",
+            "message can't be edited",
+            "message to edit not found",
+            "message_id_invalid",
+            "query is too old",
+            "query is invalid",
+        )
+    ):
+        return
 
     # БЕЗ цього людина бачить лише "кнопка не відповідає" — помилка йде
     # тільки в лог, а в чат нічого не приходить, і незрозуміло, чи взагалі
@@ -3076,7 +3209,10 @@ def main() -> None:
         fallbacks=[
             CommandHandler("cancel", cancel),
             CommandHandler("menu",   cancel),
-            CallbackQueryHandler(cancel_via_menu, pattern="^menu_back$"),
+            CallbackQueryHandler(
+                cancel_via_menu,
+                pattern="^menu_(back|post|sticker|find|stock|car|fitment|info|value|acc|list)$",
+            ),
         ],
         name="add_tire",
         per_message=False,
@@ -3099,7 +3235,10 @@ def main() -> None:
         fallbacks=[
             CommandHandler("cancel", cancel),
             CommandHandler("menu",   cancel),
-            CallbackQueryHandler(cancel_via_menu, pattern="^menu_back$"),
+            CallbackQueryHandler(
+                cancel_via_menu,
+                pattern="^menu_(back|post|sticker|find|stock|car|fitment|info|value|acc|list)$",
+            ),
         ],
         name="add_gallery",
         per_message=False,
@@ -3121,7 +3260,10 @@ def main() -> None:
         fallbacks=[
             CommandHandler("cancel", cancel),
             CommandHandler("menu",   cancel),
-            CallbackQueryHandler(cancel_via_menu, pattern="^menu_back$"),
+            CallbackQueryHandler(
+                cancel_via_menu,
+                pattern="^menu_(back|post|sticker|find|stock|car|fitment|info|value|acc|list)$",
+            ),
         ],
         name="process_photos",
         per_user=True,
@@ -3149,7 +3291,10 @@ def main() -> None:
         fallbacks=[
             CommandHandler("cancel", cancel),
             CommandHandler("menu",   cancel),
-            CallbackQueryHandler(cancel_via_menu, pattern="^menu_back$"),
+            CallbackQueryHandler(
+                cancel_via_menu,
+                pattern="^menu_(back|post|sticker|find|stock|car|fitment|info|value|acc|list)$",
+            ),
         ],
         name="import_photos",
         per_message=False,
