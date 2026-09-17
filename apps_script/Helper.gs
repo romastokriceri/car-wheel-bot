@@ -5,8 +5,12 @@
 function canonStatus(raw) {
   var s = String(raw || "").trim().toLowerCase();
   if (!s) return "lager";
-  if (["verkauft", "продано", "sold", "продан"].indexOf(s) !== -1) return "verkauft";
-  if (["grau", "сірий", "сіре", "сірі", "gray", "grey", "резерв", "в резерві"].indexOf(s) !== -1) return "grau";
+  // «сіре/сірий/grau/gray/резерв» — також часткові збіги (dropdown інколи дає зайві пробіли/форми)
+  if (["verkauft", "продано", "sold", "продан"].indexOf(s) !== -1 || s.indexOf("прода") === 0) return "verkauft";
+  if (
+    ["grau", "сірий", "сіре", "сірі", "серый", "серое", "серые", "gray", "grey", "резерв", "в резерві"].indexOf(s) !== -1 ||
+    /с[іі]р|сер[ыи]|grau|gr[ae]y|резерв/.test(s)
+  ) return "grau";
   if (["pending", "в очікуванні", "в очiкуваннi", "warten"].indexOf(s) !== -1) return "pending";
   if (["lager", "доступно", "available", "verfügbar", "verfuegbar"].indexOf(s) !== -1) return "lager";
   return s;
@@ -26,17 +30,25 @@ function statusLabelUk(raw) {
   return String(raw || "").trim() || "Доступно";
 }
 
-/** Фарбує рядок Tires/Диски на всю ширину аркуша за статусом. */
+/** Фарбує рядок Tires/Диски за статусом — лише до Photo_Folder (без Markt_*). */
 function colorSourceStatusRow_(sheet, row, status) {
   if (!sheet || row < 3) return;
-  var lastCol = Math.max(sheet.getLastColumn(), 25);
+  var name = sheet.getName();
+  var paintLast = (name === SOURCE_DISKS)
+    ? STATUS_COLOR_LAST_COL_DISKS
+    : STATUS_COLOR_LAST_COL_TIRES;
+  var sheetLast = sheet.getLastColumn();
   var label = statusLabelUk(status);
   var bg = STATUS_COLORS[label] || STATUS_COLORS[canonStatus(status)] || null;
-  var rng = sheet.getRange(row, 1, 1, lastCol);
+  var rng = sheet.getRange(row, 1, 1, paintLast);
   if (bg) {
     rng.setBackground(bg);
   } else {
     rng.setBackground(null);
+  }
+  // Прибрати старе «довге» фарбування з-під Markt_* і далі
+  if (sheetLast > paintLast) {
+    sheet.getRange(row, paintLast + 1, 1, sheetLast - paintLast).setBackground(null);
   }
 }
 
@@ -295,23 +307,19 @@ function ensureMarktHeaders_() {
  }
 }
 
+/**
+ * Підсвітка Preis vs Markt_*: лише червоний текст, якщо Preis > Markt_max.
+ * Не ставить зелений/жовтий/bold і не чіпає клітинку, якщо вже в нормі
+ * або користувач уже виставив свій колір/ціну в межах ринку.
+ */
 function highlightPreisRow_(sheet, row) {
- var preis = parsePrice(sheet.getRange(row, T_VERKAUF + 1).getValue());
- var lo = parsePrice(sheet.getRange(row, T_MARKT_MIN + 1).getValue());
- var hi = parsePrice(sheet.getRange(row, T_MARKT_MAX + 1).getValue());
- var cell = sheet.getRange(row, T_VERKAUF + 1);
- // Текст, не фон; старий фон знімаємо, якщо був.
- cell.setBackground(null);
- if (!(lo > 0) || !(hi > 0) || !(preis > 0)) {
-   cell.setFontColor(MARKT_FG_CLR);
-   cell.setFontWeight("normal");
-   return;
- }
- if (preis < lo) {
-   cell.setFontColor(MARKT_FG_LOW).setFontWeight("bold");
- } else if (preis > hi) {
-   cell.setFontColor(MARKT_FG_HIGH).setFontWeight("bold");
- } else {
-   cell.setFontColor(MARKT_FG_OK).setFontWeight("bold");
- }
+  var cell = sheet.getRange(row, T_VERKAUF + 1);
+  var preis = parsePrice(cell.getValue());
+  var lo = parsePrice(sheet.getRange(row, T_MARKT_MIN + 1).getValue());
+  var hi = parsePrice(sheet.getRange(row, T_MARKT_MAX + 1).getValue());
+  if (!(hi > 0) || !(preis > 0)) return;
+  if (preis > hi) {
+    cell.setFontColor(MARKT_FG_HIGH);
+  }
+  // Якщо ціна в межах або нижче max — нічого не змінюємо (ручні правки лишаються).
 }

@@ -9,7 +9,10 @@ function onEdit(e) {
  var range     = e.range;
  var row       = range.getRow();
  var col       = range.getColumn();
- var value     = String(e.value || "").trim();
+ // Dropdown інколи дає e.value=undefined — беремо з клітинки
+ var value = (e.value !== undefined && e.value !== null)
+   ? String(e.value).trim()
+   : String(range.getDisplayValue() || range.getValue() || "").trim();
 
  if (row < 3) return; // дані з рядка 3 і в Tires, і в Диски
  if (sheetName !== SOURCE && sheetName !== SOURCE_DISKS) return;
@@ -55,7 +58,7 @@ function onEdit(e) {
    syncDiskPricesFromTires(tId, curEinkauf, curVerkauf);
  }
 
- // ── 3b. Підсвітка Preis vs Markt_* ──
+ // ── 3b. Підсвітка Preis: лише червоний, якщо вище Markt_max ──
  if (sheetName === SOURCE && (
      col === (T_VERKAUF + 1) ||
      col === (T_MARKT_MIN + 1) ||
@@ -66,8 +69,6 @@ function onEdit(e) {
  }
 
  // ── 4. Автосинхронізація → Зведена_База / Шини_сайт ──
- // ✅ ВИПРАВЛЕНО: реальна назва функції сайту — oneTimeSyncToWebsite (з Site Sync.gs),
- // а не syncToWebsite — раніше виклик тихо пропускався через typeof-перевірку.
  try {
    if (typeof syncAllToUnified === "function") syncAllToUnified();
    if (sheetName === SOURCE && typeof oneTimeSyncToWebsite === "function") oneTimeSyncToWebsite();
@@ -348,7 +349,7 @@ function onOpen() {
    .addItem("📊 Оновити Dashboard", "updateDashboard")
    .addItem("💶 Синхронізувати ціни (Tires → Диски)", "syncAllDiskPricesFromTires")
    .addItem("📒 Створити аркуш Бухгалтерія", "ensureAccountingSheet")
-   .addItem("🎯 Підсвітити Preis vs ринок", "preisMarktHighlight")
+   .addItem("🔴 Червоний Preis якщо вище ринку", "preisMarktHighlight")
    .addItem("📐 Заповнити Markt_* (формула, без AI)", "marktBandsAuffuellenFormula")
    .addItem("🎨 Перефарбувати статуси (сірий/продано…)", "colorAllStatusRows");
 
@@ -374,7 +375,9 @@ function preisMarktHighlight() {
  for (var r = 3; r <= last; r++) {
    highlightPreisRow_(sheet, r);
  }
- SpreadsheetApp.getUi().alert("Готово: Preis підсвічено по Markt_* (" + (last - 2) + " рядків).");
+ SpreadsheetApp.getUi().alert(
+   "Готово: червоним лише Preis > Markt_max (" + (last - 2) + " рядків). Інші ціни не чіпав."
+ );
 }
 
 /**

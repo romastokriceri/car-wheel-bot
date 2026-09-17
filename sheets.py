@@ -538,14 +538,55 @@ _STATUS_ALIASES: dict[str, str] = {
     "продано":   "verkauft",
     "sold":      "verkauft",
     "verkauft":  "verkauft",
+    "продан":    "verkauft",
+    "доступно":  "lager",
     "склад":     "lager",
     "lager":     "lager",
     "available": "lager",
+    "verfügbar": "lager",
+    "verfuegbar": "lager",
     "сірий":     "grau",
     "сіре":      "grau",
     "сірі":      "grau",
+    "серый":     "grau",
+    "серое":     "grau",
+    "серые":     "grau",
     "grau":      "grau",
+    "gray":      "grau",
+    "grey":      "grau",
+    "резерв":    "grau",
+    "в резерві": "grau",
 }
+
+
+def canon_status(raw: str) -> str:
+    """Нормалізує статус з таблиці: Доступно→lager, Сірий→grau, Продано→verkauft."""
+    s = str(raw or "").strip().lower()
+    if not s:
+        return "lager"
+    mapped = _STATUS_ALIASES.get(s)
+    if mapped:
+        return mapped
+    if s.startswith("прода"):
+        return "verkauft"
+    if "сір" in s or "сер" in s or "grau" in s or "grey" in s or "gray" in s or "резерв" in s:
+        return "grau"
+    if "доступ" in s or "lager" in s:
+        return "lager"
+    return "other"
+
+
+def status_label_uk(raw: str) -> str:
+    c = canon_status(raw)
+    if c == "verkauft":
+        return "Продано"
+    if c == "grau":
+        return "Сірий"
+    if c == "lager":
+        return "Доступно"
+    if c == "pending":
+        return "В очікуванні"
+    return str(raw or "").strip() or "Доступно"
 
 
 def find_size_brand_matches(item_type: str, marke: str, size_full: str, exclude_id: str | None = None) -> list[dict]:
@@ -570,7 +611,7 @@ def find_size_brand_matches(item_type: str, marke: str, size_full: str, exclude_
                 r = _normalize_felgen_row(raw)
                 if not r["id"] or r["id"] == exclude_id:
                     continue
-                r_status = _STATUS_ALIASES.get(r["status"].strip().lower(), "")
+                r_status = canon_status(r["status"])
                 if r_status == "verkauft":
                     continue
                 r_size = r["grosse"].strip().lower().replace(" ", "")
@@ -582,7 +623,7 @@ def find_size_brand_matches(item_type: str, marke: str, size_full: str, exclude_
                 r = _normalize_row(raw)
                 if not r["id"] or r["id"] == exclude_id:
                     continue
-                r_status = _STATUS_ALIASES.get(r["status"].strip().lower(), "")
+                r_status = canon_status(r["status"])
                 if r_status == "verkauft":
                     continue
                 r_size = f"{r['grosse']}{r['felgentyp']}".strip().lower().replace(" ", "")
@@ -670,6 +711,7 @@ def _row_searchable_tires(row: dict) -> str:
     )
     felgtyp = row.get("Felgentyp") or row.get("RType") or row.get("Zoll") or ""
     joined = f"{grosse} {felgtyp}".strip()  # "195/60 R16C" або "195/60R16C"
+    status_raw = str(row.get("Status", "") or row.get("Статус", ""))
     return _norm_size(" ".join([
         str(row.get("ID",      "")),
         str(row.get("Marke",   "") or row.get("Марка",  "")),
@@ -678,12 +720,15 @@ def _row_searchable_tires(row: dict) -> str:
         str(felgtyp),
         str(joined),
         str(row.get("Saison",  "") or row.get("Сезон",  "")),
-        str(row.get("Status",  "") or row.get("Статус", "")),
+        status_raw,
+        canon_status(status_raw),
+        status_label_uk(status_raw),
     ]))
 
 
 def _row_searchable_felgen(row: dict) -> str:
     """Збирає пошуковий рядок із сирого рядка таблиці Диски."""
+    status_raw = str(row.get("Status", "") or row.get("Статус", ""))
     return _norm_size(" ".join([
         str(row.get("ID",     "")),
         str(row.get("Marke",  "") or row.get("Марка",  "")),
@@ -692,7 +737,9 @@ def _row_searchable_felgen(row: dict) -> str:
         str(row.get("PCD",    "")),
         str(row.get("Zoll",   "")),
         str(row.get("ET",     "")),
-        str(row.get("Status", "") or row.get("Статус", "")),
+        status_raw,
+        canon_status(status_raw),
+        status_label_uk(status_raw),
     ]))
 
 
@@ -881,7 +928,7 @@ def _is_unavailable(norm_row: dict) -> bool:
     складі (напр. "Немає на складі" — вручну проставлена нотатка, окрема
     від офіційного статусу).
     """
-    status_norm = _STATUS_ALIASES.get(str(norm_row.get("status", "")).strip().lower(), "")
+    status_norm = canon_status(norm_row.get("status", ""))
     if status_norm == "verkauft":
         return True
     comment = str(norm_row.get("comment", "")).strip().lower()
@@ -1168,7 +1215,7 @@ def find_felgen_for_car(pcd: str, et_min: int, et_max: int, zoll_list: list[int]
     for f in stock:
         if f.get("PCD", "").strip() != pcd:
             continue
-        status_norm = _STATUS_ALIASES.get(str(f.get("Status", "") or f.get("Статус", "")).strip().lower(), "")
+        status_norm = canon_status(f.get("Status", "") or f.get("Статус", ""))
         if status_norm == "verkauft":
             continue
         try:
@@ -1210,10 +1257,75 @@ def set_photo_folder(item_id: str, folder: str) -> bool:
     return wrote
 
 
+def get_inventory_lots(include_sold: bool = True) -> list[dict]:
+    """
+    Усі лоти складу: кожен рядок Tires + диски з «Диски», чий ID НЕмає в Tires.
+    status — канон (lager/grau/verkauft/other), status_label — «Доступно»/«Сірий»/…
+    """
+    lots: list[dict] = []
+    seen: set[str] = set()
+
+    try:
+        for raw in _safe_get_all_rows(_get_sheet()):
+            r = _normalize_row(raw)
+            rid_raw = str(r.get("id") or "").strip()
+            if not rid_raw:
+                continue
+            rid = rid_raw.zfill(4) if rid_raw.isdigit() else rid_raw
+            if rid in seen:
+                continue
+            seen.add(rid)
+            st = canon_status(r.get("status", ""))
+            if not include_sold and st == "verkauft":
+                continue
+            kind = "komplett" if r.get("felgen") else "reifen"
+            lots.append({
+                "id": rid,
+                "status": st,
+                "status_label": status_label_uk(r.get("status", "")),
+                "kind": kind,
+                "marke": r.get("marke"),
+                "grosse": join_grosse(r.get("grosse", ""), r.get("felgentyp", "")),
+                "preis": r.get("preis"),
+                "einkaufspreis": r.get("einkaufspreis"),
+            })
+    except Exception as e:
+        logger.error(f"get_inventory_lots (Tires): {e}")
+
+    try:
+        felgen_sheet = _get_client().open_by_key(GOOGLE_SHEETS_ID).worksheet(FELGEN_SHEET_NAME)
+        for raw in _safe_get_all_rows(felgen_sheet):
+            r = _normalize_felgen_row(raw)
+            rid_raw = str(r.get("id") or "").strip()
+            if not rid_raw:
+                continue
+            rid = rid_raw.zfill(4) if rid_raw.isdigit() else rid_raw
+            if rid in seen:
+                continue
+            seen.add(rid)
+            st = canon_status(r.get("status", ""))
+            if not include_sold and st == "verkauft":
+                continue
+            lots.append({
+                "id": rid,
+                "status": st,
+                "status_label": status_label_uk(r.get("status", "")),
+                "kind": "felgen",
+                "marke": r.get("marke"),
+                "grosse": r.get("grosse"),
+                "preis": r.get("preis"),
+                "einkaufspreis": r.get("einkaufspreis"),
+            })
+    except Exception as e:
+        logger.error(f"get_inventory_lots (Диски): {e}")
+
+    return lots
+
+
 def get_stock_stats() -> dict:
     """
-    Статистика складу з Tires (+ унікальні диски без шини).
-    Сірі (grau) рахуються окремо від активних (lager) — для бухгалтерії.
+    Статистика складу з Tires (+ унікальні диски без шини з листа «Диски»).
+    «Доступно» → lager, «Сірий» → grau, «Продано» → verkauft.
     """
     stats = {
         "total": 0,
@@ -1225,60 +1337,23 @@ def get_stock_stats() -> dict:
         "reifen": 0,
         "felgen_only": 0,
         "grau_items": [],
+        "active_ids": [],  # не продані — для фото-статистики
     }
-    seen: set[str] = set()
 
-    def _count_status(status_raw: str) -> str:
-        return _STATUS_ALIASES.get((status_raw or "").strip().lower(), "") or "other"
-
-    try:
-        for raw in _safe_get_all_rows(_get_sheet()):
-            r = _normalize_row(raw)
-            rid = (r.get("id") or "").zfill(4) if (r.get("id") or "").isdigit() else r.get("id")
-            if not rid:
-                continue
-            seen.add(rid)
-            stats["total"] += 1
-            st = _count_status(r.get("status", ""))
-            stats[st] = stats.get(st, 0) + 1
-            if r.get("felgen"):
-                stats["komplett"] += 1
-            else:
-                stats["reifen"] += 1
-            if st == "grau":
-                stats["grau_items"].append({
-                    "id": rid,
-                    "marke": r.get("marke"),
-                    "grosse": join_grosse(r.get("grosse", ""), r.get("felgentyp", "")),
-                    "preis": r.get("preis"),
-                    "einkaufspreis": r.get("einkaufspreis"),
-                    "kind": "reifen",
-                })
-    except Exception as e:
-        logger.error(f"get_stock_stats (Tires): {e}")
-
-    try:
-        felgen_sheet = _get_client().open_by_key(GOOGLE_SHEETS_ID).worksheet(FELGEN_SHEET_NAME)
-        for raw in _safe_get_all_rows(felgen_sheet):
-            r = _normalize_felgen_row(raw)
-            rid = (r.get("id") or "").zfill(4) if (r.get("id") or "").isdigit() else r.get("id")
-            if not rid or rid in seen:
-                continue
-            stats["total"] += 1
+    for lot in get_inventory_lots(include_sold=True):
+        stats["total"] += 1
+        st = lot["status"]
+        stats[st] = stats.get(st, 0) + 1
+        if lot["kind"] == "komplett":
+            stats["komplett"] += 1
+        elif lot["kind"] == "felgen":
             stats["felgen_only"] += 1
-            st = _count_status(r.get("status", ""))
-            stats[st] = stats.get(st, 0) + 1
-            if st == "grau":
-                stats["grau_items"].append({
-                    "id": rid,
-                    "marke": r.get("marke"),
-                    "grosse": r.get("grosse"),
-                    "preis": r.get("preis"),
-                    "einkaufspreis": r.get("einkaufspreis"),
-                    "kind": "felgen",
-                })
-    except Exception as e:
-        logger.error(f"get_stock_stats (Диски): {e}")
+        else:
+            stats["reifen"] += 1
+        if st == "grau":
+            stats["grau_items"].append(lot)
+        if st != "verkauft":
+            stats["active_ids"].append(lot["id"])
 
     return stats
 

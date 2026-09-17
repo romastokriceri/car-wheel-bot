@@ -123,16 +123,21 @@ var UNIFIED_COLS = {
 };
 
 var STATUS_COLORS = {
- "Доступно":     "#e8f5e9",
- "lager":        "#e8f5e9",
+ "Доступно":     "#2e7d32",
+ "lager":        "#2e7d32",
  "Продано":      "#ffcdd2",
  "verkauft":     "#ffcdd2",
  "В очікуванні": "#fff9c4",
  "pending":      "#fff9c4",
- "Сірий":        "#eceff1",
- "grau":         "#eceff1",
- "В резерві":    "#eceff1",
+ "Сірий":        "#c4c7c5",
+ "grau":         "#c4c7c5",
+ "В резерві":    "#c4c7c5",
 };
+
+// Фарбуємо статус лише до Photo_Folder — без Markt_* (V–Y) і далі
+var STATUS_COLOR_LAST_COL_TIRES = T_PHOTO + 1;  // U
+var STATUS_COLOR_LAST_COL_DISKS = D_PHOTO + 1;  // R
+
 
 var K_ID          = 1;
 var K_NAME        = 2;
@@ -210,8 +215,7 @@ var PHOTOS_HEADER_ROW = 3;
 var FIRST_DATA_ROW = PHOTOS_HEADER_ROW + 1;
 var FOLDER_PREFIX = "tires/";
 
-// Markt_* — колір ТЕКСТУ Preis (не фон)
-var MARKT_FG_LOW  = "#b8860b";
-var MARKT_FG_OK   = "#1b7a3d";
+// Markt_* — лише червоний текст у Preis, якщо ціна ВИЩЕ ринку.
+// Зелений/жовтий/bold більше не ставимо (ціни актуальні вручну).
 var MARKT_FG_HIGH = "#c62828";
 var MARKT_FG_CLR  = null;

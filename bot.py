@@ -62,9 +62,9 @@ from photos_sheet import (
 )
 from kleinanzeigen_draft import build_kleinanzeigen_draft
 from post_generator import generate_kleinanzeigen_post
-from sheets import add_tire, add_felgen, get_recent_tires, get_tire_by_id, get_felgen_by_id, search_tires, format_find_results, join_grosse, join_felgen_grosse, get_all_ids
+from sheets import add_tire, add_felgen, get_recent_tires, get_tire_by_id, get_felgen_by_id, search_tires, format_find_results, join_grosse, join_felgen_grosse
 from sheets import _get_sheet, get_next_id, update_tire_fields, find_size_brand_matches, set_status
-from sheets import set_photo_folder, get_stock_stats, add_expense, list_recent_expenses, set_market_band
+from sheets import set_photo_folder, get_stock_stats, add_expense, set_market_band
 from sticker_generator import StickerConfig, StickerGenerator
 from sticker_generator import Tire as StickerTire
 from valuation import (
@@ -332,15 +332,11 @@ def main_menu_keyboard() -> InlineKeyboardMarkup:
         ],
         [
             InlineKeyboardButton("🔍 Пошук", callback_data="menu_find"),
-            InlineKeyboardButton("📋 Список", callback_data="menu_list"),
+            InlineKeyboardButton("ℹ️ Склад / фото", callback_data="menu_info"),
         ],
         [
             InlineKeyboardButton("🚗 По авто", callback_data="menu_car"),
             InlineKeyboardButton("🔩 Диск", callback_data="menu_fitment"),
-        ],
-        [
-            InlineKeyboardButton("ℹ️ Склад / фото", callback_data="menu_info"),
-            InlineKeyboardButton("💶 Бухгалтерія", callback_data="menu_acc"),
         ],
     ])
 
@@ -354,7 +350,6 @@ def info_menu_keyboard() -> InlineKeyboardMarkup:
         [InlineKeyboardButton("📊 Зведення складу", callback_data="info_stats")],
         [InlineKeyboardButton("🚫 Не пройшли через бота", callback_data="info_notbot")],
         [InlineKeyboardButton("📷 Не сфотографовано", callback_data="info_nophoto")],
-        [InlineKeyboardButton("🩶 Сірий резерв", callback_data="info_grau")],
         [InlineKeyboardButton("◀️ Меню", callback_data="menu_back")],
     ])
 
@@ -516,25 +511,6 @@ async def menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     if data == "menu_back":
         await show_main_menu(update)
 
-    elif data == "menu_list":
-        tires = get_recent_tires(10)
-        if not tires:
-            await _safe_edit(query, "Таблиця порожня.", reply_markup=main_menu_keyboard())
-            return
-        lines = ["*Останні товари:*\n"]
-        for t in tires:
-            lines.append(
-                f"🔹 *{md_escape(str(t.get('id', '?')))}* — {md_escape(str(t.get('marke', '')))} {md_escape(str(t.get('modell', '')))} "
-                f"{md_escape(join_grosse(str(t.get('grosse', '')), str(t.get('felgentyp', ''))))} | {md_escape(str(t.get('preis', '')))} | {md_escape(str(t.get('status', '')))}"
-            )
-        await _safe_edit(
-            query, "\n".join(lines),
-            parse_mode="Markdown",
-            reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton("◀️ Меню", callback_data="menu_back"),
-            ]]),
-        )
-
     elif data == "menu_car":
         ctx.user_data["awaiting"] = "car"
         await _safe_edit(
@@ -609,29 +585,6 @@ async def menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
             reply_markup=info_menu_keyboard(),
         )
 
-    elif data == "menu_acc":
-        ctx.user_data["awaiting"] = "expense"
-        expenses = list_recent_expenses(8)
-        lines = ["💶 *Бухгалтерія*\n", "_Сірі лоти — резерв, окремо від активного складу._\n"]
-        if expenses:
-            lines.append("*Останні витрати:*")
-            for e in expenses:
-                lines.append(
-                    f"• {md_escape(e['date'])} · {md_escape(e['type'])} · "
-                    f"{md_escape(e['amount'])} · #{md_escape(e['item_id'] or '—')} "
-                    f"{md_escape(e['note'])}"
-                )
-        else:
-            lines.append("_Витрат ще немає._")
-        lines.append(
-            "\nВведи витрату:\n"
-            "`12.99 anzeige 0080 буст`\n"
-            "`8 boost`\n"
-            "`140 einkauf 0082 закупка`\n\n"
-            "Типи: `anzeige` `boost` `einkauf` `sonstiges`"
-        )
-        await _safe_edit(query, "\n".join(lines), parse_mode="Markdown", reply_markup=back_keyboard())
-
     elif data == "menu_process":
         ctx.user_data["process_count"] = 0
         await _safe_edit(
@@ -650,10 +603,9 @@ async def menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
 
 # ── Інфо: діагностика (не пройшли через бота / не сфотографовано) ────────────
 
-async def _send_id_list(msg, header: str, ids: list[str]) -> None:
-    """Надсилає список ID, розбиваючи на кілька повідомлень якщо він задовгий
-    для одного Telegram-повідомлення (ліміт ~4096 символів)."""
-    if not ids:
+async def _send_id_list(msg, header: str, lines: list[str]) -> None:
+    """Надсилає список рядків (ID ± мітки), дробить за лімітом Telegram."""
+    if not lines:
         await msg.reply_text(
             f"{header}\n\n_(усі ОК ✅)_",
             parse_mode="Markdown",
@@ -664,8 +616,7 @@ async def _send_id_list(msg, header: str, ids: list[str]) -> None:
     chunks: list[str] = []
     current = [header, ""]
     current_len = len(header) + 1
-    for tire_id in ids:
-        line = f"• #{tire_id}"
+    for line in lines:
         if current_len + len(line) + 1 > 3500:
             chunks.append("\n".join(current))
             current = []
@@ -690,12 +641,14 @@ async def info_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     if not _is_allowed(update):
         return
 
-    if query.data not in ("info_notbot", "info_nophoto", "info_stats", "info_grau"):
+    if query.data not in ("info_notbot", "info_nophoto", "info_stats"):
         return
 
     await query.message.reply_text("⏳ Рахую...")
     try:
-        all_ids = get_all_ids()
+        from sheets import get_inventory_lots
+        lots_all = get_inventory_lots(include_sold=True)
+        lots_live = [L for L in lots_all if L["status"] != "verkauft"]
         folder_index = get_folder_photo_index()
         sheet_index = get_photo_coverage()
     except Exception as e:
@@ -716,59 +669,61 @@ async def info_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
             "in_bot": tid in folder_index or tid in sheet_index,
         }
 
+    live_ids = [L["id"] for L in lots_live]
+    by_id = {L["id"]: L for L in lots_live}
+
     if query.data == "info_stats":
         stock = get_stock_stats()
-        through = sum(1 for i in all_ids if _merged(i)["in_bot"])
-        photographed = sum(1 for i in all_ids if _merged(i)["gallery_count"] > 0)
-        ka_ok = sum(1 for i in all_ids if _merged(i)["ka_ready"] > 0)
+        through = sum(1 for i in live_ids if _merged(i)["in_bot"])
+        photographed = sum(1 for i in live_ids if _merged(i)["gallery_count"] > 0)
+        ka_ok = sum(1 for i in live_ids if _merged(i)["ka_ready"] > 0)
+        n_live = len(live_ids)
         text = (
             f"📊 *Зведення складу*\n\n"
             f"Усього лотів: *{stock['total']}*\n"
-            f"✅ Активні (lager): *{stock['lager']}*\n"
-            f"🩶 Сірий резерв: *{stock['grau']}*\n"
+            f"✅ Доступно: *{stock['lager']}*\n"
             f"💰 Продано: *{stock['verkauft']}*\n"
-            f"🏎 Шини: {stock['reifen']} · 🔄 Комплекти: {stock['komplett']} · 🔩 Диски: {stock['felgen_only']}\n\n"
-            f"*Фото:*\n"
-            f"🤖 Пройшли через бота: *{through}/{len(all_ids)}*\n"
-            f"📷 Відфоткані (галерея): *{photographed}/{len(all_ids)}*\n"
-            f"🖼 Готові до Kleinanzeigen: *{ka_ok}/{len(all_ids)}*"
+            f"🏎 Шини: {stock['reifen']} · 🔄 Комплекти: {stock['komplett']} · "
+            f"🔩 Диски (окремо): {stock['felgen_only']}\n\n"
+            f"*Фото* _(без проданих, {n_live} лотів)_:\n"
+            f"🤖 Пройшли через бота: *{through}/{n_live}*\n"
+            f"📷 Відфоткані (галерея): *{photographed}/{n_live}*\n"
+            f"🖼 Готові до Kleinanzeigen: *{ka_ok}/{n_live}*"
         )
         await query.message.reply_text(text, parse_mode="Markdown", reply_markup=info_back_keyboard())
         return
 
-    if query.data == "info_grau":
-        items = get_stock_stats().get("grau_items") or []
-        lines = [f"🩶 *Сірий резерв: {len(items)}* _(не рекламувати окремо)_"]
-        for it in items[:80]:
-            lines.append(
-                f"• #{it['id']} {it.get('marke') or ''} {it.get('grosse') or ''} "
-                f"{it.get('preis') or ''} _{it.get('kind')}_"
-            )
-        await query.message.reply_text(
-            "\n".join(lines) or "Порожньо",
-            parse_mode="Markdown",
-            reply_markup=info_back_keyboard(),
-        )
-        return
-
     if query.data == "info_notbot":
-        missing = [i for i in all_ids if not _merged(i)["in_bot"]]
+        missing = [i for i in live_ids if not _merged(i)["in_bot"]]
+        lines = []
+        for tid in missing:
+            lot = by_id.get(tid) or {}
+            if lot.get("status") == "grau":
+                lines.append(f"• #{tid} (Сірий)")
+            else:
+                lines.append(f"• #{tid}")
         await _send_id_list(
             query.message,
-            f"🚫 *Не пройшли через бота: {len(missing)}*",
-            missing,
+            f"🚫 *Не пройшли через бота: {len(missing)}* _(без проданих)_",
+            lines,
         )
         return
 
     if query.data == "info_nophoto":
-        missing = [i for i in all_ids if _merged(i)["gallery_count"] == 0]
+        missing = [i for i in live_ids if _merged(i)["gallery_count"] == 0]
+        lines = []
+        for tid in missing:
+            lot = by_id.get(tid) or {}
+            if lot.get("status") == "grau":
+                lines.append(f"• #{tid} (Сірий)")
+            else:
+                lines.append(f"• #{tid}")
         await _send_id_list(
             query.message,
-            f"📷 *Не сфотографовано (немає фото галереї): {len(missing)}*",
-            missing,
+            f"📷 *Не сфотографовано: {len(missing)}* _(без проданих; сірі — у дужках)_",
+            lines,
         )
         return
-
 
 # ── Текстовий хендлер (диспетчер за ctx.user_data["awaiting"]) ───────────────
 
