@@ -40,6 +40,7 @@ from cloudinary_handler import (
     get_only_gallery_urls,
     get_folder_photo_index,
     folder_path,
+    delete_all_photos,
 )
 from config import ALLOWED_USER_IDS, BOT_USERNAME, SITE_URL, TELEGRAM_BOT_TOKEN
 from image_processor import (
@@ -57,10 +58,11 @@ from photos_sheet import (
     get_quick_url,
     mark_used_in_post,
     get_photo_coverage,
+    clear_photos_for_tire,
 )
 from kleinanzeigen_draft import build_kleinanzeigen_draft
 from post_generator import generate_kleinanzeigen_post
-from sheets import add_tire, add_felgen, get_recent_tires, get_tire_by_id, get_felgen_by_id, search_tires, join_grosse, join_felgen_grosse, get_all_ids
+from sheets import add_tire, add_felgen, get_recent_tires, get_tire_by_id, get_felgen_by_id, search_tires, format_find_results, join_grosse, join_felgen_grosse, get_all_ids
 from sheets import _get_sheet, get_next_id, update_tire_fields, find_size_brand_matches, set_status
 from sheets import set_photo_folder, get_stock_stats, add_expense, list_recent_expenses, set_market_band
 from sticker_generator import StickerConfig, StickerGenerator
@@ -798,75 +800,10 @@ async def awaiting_text_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE) 
 # ── Дії: пошук, авто, диск, пост, склад, наліпка ─────────────────────────────
 
 async def _do_find(msg, query: str) -> None:
-    """
-    Єдина точка входу для пошуку по складу (шини + диски).
-
-    Раніше в боті існували ДВА окремих пошуки (menu_find / menu_stock),
-    які обидва зрештою викликали search_tires(), але з різним і частково
-    кривим форматуванням виводу — зокрема жоден з них не показував
-    Felgentyp (літеру "R" в розмірі), бо search_tires/_normalize_row
-    віддає розмір і тип диска ОКРЕМИМИ полями ("grosse" і "felgentyp"),
-    а обидва старі форматери виводили тільки "grosse". Цю функцію злито
-    в одну — з фіксом показу R і коректним розділенням шин/дисків
-    (у search_tires результати з "Диски" мають item_type == "felgen"
-    і зовсім інші поля: pcd/et/zoll/dia замість profil_mm/saison).
-    """
-    results = search_tires(query)
-    safe_query = md_escape(query)
-    if not results:
-        await msg.reply_text(
-            f"❌ *Не знайдено:* `{safe_query}`\n\nСпробуй інший запит.",
-            parse_mode="Markdown",
-            reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton("🔍 Шукати ще", callback_data="menu_find"),
-                InlineKeyboardButton("◀️ Меню",      callback_data="menu_back"),
-            ]]),
-        )
-        return
-
-    is_fuzzy = bool(results[0].get("_fuzzy"))
-    if is_fuzzy:
-        lines = [f"🤔 *Точного збігу для* `{safe_query}` *нема, можливо ти мав на увазі:*\n"]
-    else:
-        lines = [f"🔍 *Знайдено {len(results)} шт. для* `{safe_query}`:\n"]
-
-    for t in results:
-        tid    = md_escape(str(t.get("id", "?")))
-        marke  = md_escape(str(t.get("marke", "")))
-        modell = md_escape(str(t.get("modell", "")))
-        status = md_escape(str(t.get("status", "")))
-        preis  = md_escape(str(t.get("preis", "")))
-
-        if t.get("item_type") == "felgen":
-            # Диски: розмір + PCD/ET/Zoll/DIA замість профілю шини/сезону
-            grosse = md_escape(str(t.get("grosse", "")))
-            pcd    = f" | PCD {md_escape(str(t['pcd']))}" if t.get("pcd") else ""
-            et     = f" | ET {md_escape(str(t['et']))}"   if t.get("et")  else ""
-            zoll   = f" | {md_escape(str(t['zoll']))}\""  if t.get("zoll") else ""
-            dia    = f" | DIA {md_escape(str(t['dia']))}" if t.get("dia") else ""
-            set_info = f" | {md_escape(str(t['set']))}x"  if t.get("set") else ""
-            lines.append(
-                f"🔩 *#{tid}* — {marke} {modell}\n"
-                f"  {grosse}{zoll}{pcd}{et}{dia}{set_info} | 💶 {preis}"
-                + (f" | _{status}_" if status else "")
-            )
-        else:
-            # Шини: grosse + felgentyp склеюємо назад в один розмір,
-            # інакше "R" (чи "R..C") зникає з видачі
-            grosse    = str(t.get("grosse", ""))
-            felgentyp = str(t.get("felgentyp", ""))
-            size_full = md_escape(join_grosse(grosse, felgentyp))
-            emoji     = SAISON_EMOJI.get(t.get("saison", ""), "")
-            profil    = f" | {md_escape(str(t['profil_mm']))}мм" if t.get("profil_mm") else ""
-            set_info  = f" | {md_escape(str(t['set']))}x" if t.get("set") else ""
-            lines.append(
-                f"*#{tid}* — {marke} {modell}\n"
-                f"  {size_full} {emoji}{profil}{set_info} | 💶 {preis}"
-                + (f" | _{status}_" if status else "")
-            )
-
+    """Єдина точка входу для пошуку по складу (шини + диски) — той самий текст, що й ГС-пошук."""
+    text = format_find_results(query)
     await msg.reply_text(
-        "\n".join(lines),
+        text,
         parse_mode="Markdown",
         reply_markup=InlineKeyboardMarkup([[
             InlineKeyboardButton("🔍 Шукати ще", callback_data="menu_find"),
@@ -1164,7 +1101,6 @@ async def _do_post_by_id(msg, raw_id: str) -> None:
         f"✅ Готово! {len(media)}/{len(gallery_urls)} фото надіслано.\n"
         f"Позначено як Used_In_Post ✅",
         parse_mode="Markdown",
-        reply_markup=main_menu_keyboard(),
     )
     await _send_ka_draft(msg, tire, gallery_urls)
 
@@ -2323,11 +2259,60 @@ async def add_gray_confirm_callback(update: Update, ctx: ContextTypes.DEFAULT_TY
 #   komplett → шина в Tires (add_tire), диск в «Диски» (add_felgen), той самий ID
 #   reifen   → тільки в Tires (add_tire)
 
+def _persist_lot_photos(
+    tire_id: str,
+    photos: list[bytes],
+    *,
+    replace: bool = False,
+) -> dict:
+    """
+    Зберігає фото лота в Cloudinary + Photos sheet.
+
+    ≤2 фото: перше → quick, усі → gallery (KA-ready).
+    ≥3 фото: лише gallery (без quick).
+
+    replace=True: спочатку зносить старі файли в Cloudinary і рядки Photos.
+    """
+    tid = str(tire_id).strip().zfill(4)
+    raw = [p for p in (photos or []) if p]
+    if not raw:
+        return {"quick": False, "gallery": 0, "replaced": False}
+
+    if replace:
+        try:
+            delete_all_photos(tid)
+        except Exception as e:
+            logger.warning("delete_all_photos %s: %s", tid, e)
+        try:
+            clear_photos_for_tire(tid)
+        except Exception as e:
+            logger.warning("clear_photos_for_tire %s: %s", tid, e)
+
+    keep_quick = len(raw) <= 2
+    gallery_n = 0
+
+    if keep_quick:
+        q = prepare_for_cloudinary(raw[0])
+        url, _ = upload_quick_photo(q, tid)
+        add_photo(tid, "quick", url, index=0)
+
+    for i, photo_b in enumerate(raw, start=1):
+        jpeg = prepare_for_kleinanzeigen(photo_b)
+        url, _ = upload_gallery_photo(jpeg, tid, i)
+        add_photo(tid, "gallery", url, index=i, ka_ready=True)
+        gallery_n += 1
+
+    set_photo_folder(tid, folder_path(tid))
+    return {"quick": keep_quick, "gallery": gallery_n, "replaced": replace}
+
+
 async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, force_status: str | None = None) -> int:
     item_type = ctx.user_data.get("item_type", "reifen")
     price     = ctx.user_data["price"]
-    # photo_bytes — оригінал з телефону; готуємо для Cloudinary (HEIC→JPEG, resize)
-    photo_b   = prepare_for_cloudinary(ctx.user_data["photo_bytes"])
+    # Усі оригінали з прийому (1–4); fallback на перше photo_bytes
+    intake_photos: list[bytes] = list(ctx.user_data.get("photos_bytes") or [])
+    if not intake_photos and ctx.user_data.get("photo_bytes"):
+        intake_photos = [ctx.user_data["photo_bytes"]]
 
     if hasattr(source, "edit_message_text"):
         await source.edit_message_text("⏳ Зберігаю...")
@@ -2364,9 +2349,7 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, for
             felgen_id=tire_id,
             comment=felge.get("description") or "",
         )
-        photo_url, _cid = upload_quick_photo(photo_b, tire_id)
-        add_photo(tire_id, "quick", photo_url, index=0)
-        set_photo_folder(tire_id, folder_path(tire_id))
+        photo_stats = await asyncio.to_thread(_persist_lot_photos, tire_id, intake_photos)
 
         saved_id    = tire_id
         description = (
@@ -2422,9 +2405,7 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, for
         except Exception as e:
             logger.warning(f"Не вдалось записати Felgen-підпис для {saved_id}: {e}")
 
-        photo_url, _cid = upload_quick_photo(photo_b, saved_id)
-        add_photo(saved_id, "quick", photo_url, index=0)
-        set_photo_folder(saved_id, folder_path(saved_id))
+        photo_stats = await asyncio.to_thread(_persist_lot_photos, saved_id, intake_photos)
 
         description = (
             f"{vision.get('marke', '')} {vision.get('modell', '')} "
@@ -2438,10 +2419,8 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, for
     else:
         vision = ctx.user_data.get("vision", {})
 
-        saved_id        = add_tire(vision, price, set_count, tire_id=tire_id)
-        photo_url, _cid = upload_quick_photo(photo_b, saved_id)
-        add_photo(saved_id, "quick", photo_url, index=0)
-        set_photo_folder(saved_id, folder_path(saved_id))
+        saved_id = add_tire(vision, price, set_count, tire_id=tire_id)
+        photo_stats = await asyncio.to_thread(_persist_lot_photos, saved_id, intake_photos)
 
         description = (
             f"{vision.get('marke', '')} {vision.get('modell', '')} {vision.get('grosse', '')}"
@@ -2473,15 +2452,22 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, for
                 price_note = f"\n⚠️ Ціна *вище* ринку ({int(lo)}–{int(hi)}€)"
         except (TypeError, ValueError):
             pass
+
+    g_n = photo_stats.get("gallery", 0)
+    if photo_stats.get("quick"):
+        photo_line = f"📸 Quick + {g_n} у галереї (KA)"
+    else:
+        photo_line = f"📸 {g_n} фото в галереї (KA)" if g_n else "📸 Без фото"
+
     await bot.send_message(
         chat_id=chat_id,
         text=(
             f"✅ *Товар #{saved_id} додано!*\n\n"
             f"{type_emoji} {description}\n"
             f"🔹 Ціна: {price}€ | {set_count}x\n"
-            f"📸 Швидке фото збережено"
+            f"{photo_line}"
             f"{status_note}{price_note}\n\n"
-            f"Додати гарні фото: /addphoto {saved_id}"
+            f"Перезняти галерею: /addphoto {saved_id}"
         ),
         parse_mode="Markdown",
         reply_markup=main_menu_keyboard() if is_last_in_batch else None,
@@ -2492,7 +2478,13 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, for
 
 @auth
 async def addphoto_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
-    text = "Введи ID товару (наприклад: `0021`)\n\n_/cancel — повернутись у меню_"
+    # Новий вхід у розмову — скидаємо залишки попередньої (мережевий збій / ID edit)
+    ctx.user_data.clear()
+    text = (
+        "Введи ID товару (наприклад: `0021`)\n\n"
+        "_Після /done старі фото цього лота заміняться новими._\n"
+        "_/cancel — повернутись у меню_"
+    )
     args = ctx.args
 
     if update.callback_query:
@@ -2526,15 +2518,22 @@ async def _gallery_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE, raw_id:
         return GALLERY_ID
 
     existing = photos_gallery_count(tire_id)
-    ctx.user_data["gallery_id"]          = tire_id
-    ctx.user_data["gallery_new_urls"]    = []
-    ctx.user_data["gallery_start_index"] = existing + 1
+    ctx.user_data["gallery_id"]     = tire_id
+    ctx.user_data["gallery_photos"] = []  # bytes; запис лише на /done (заміна старих)
 
+    warn = (
+        f"_(зараз є {existing} фото — після /done їх замінять нові)_\n\n"
+        if existing else
+        "_(після /done збережу в галерею; ≤2 фото також як quick)_\n\n"
+    )
     await update.message.reply_text(
         f"📸 Надсилай фото для *ID {tire_id}*\n"
-        f"_(вже є: {existing} фото)_\n\n"
-        f"Коли все — /done",
+        f"{warn}"
+        f"Коли все — /done або «Завершити»",
         parse_mode="Markdown",
+        reply_markup=InlineKeyboardMarkup([[
+            InlineKeyboardButton("✅ Завершити", callback_data="done_gallery"),
+        ]]),
     )
     return GALLERY_WAIT
 
@@ -2574,14 +2573,14 @@ async def gallery_got_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> i
     else:
         tg_file = await msg.photo[-1].get_file()
     photo_bytes = bytes(await tg_file.download_as_bytearray())
-    idx = ctx.user_data["gallery_start_index"] + len(ctx.user_data["gallery_new_urls"])
-    ctx.user_data["gallery_new_urls"].append(f"pending:{idx}")
+    photos: list[bytes] = ctx.user_data.setdefault("gallery_photos", [])
+    photos.append(photo_bytes)
+    n = len(photos)
     await msg.reply_text(
-        f"⏳ Фото {idx} прийнято, готую для Kleinanzeigen у фоні…",
-        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ Завершити", callback_data="done_gallery")]]),
-    )
-    asyncio.create_task(
-        _upload_gallery_ka_background(msg.get_bot(), msg.chat_id, tire_id, photo_bytes, idx)
+        f"📸 Фото {n} прийнято. Ще або «Завершити» — тоді заміню галерею.",
+        reply_markup=InlineKeyboardMarkup([[
+            InlineKeyboardButton("✅ Завершити", callback_data="done_gallery"),
+        ]]),
     )
     return GALLERY_WAIT
 
@@ -2596,17 +2595,22 @@ async def gallery_done(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     else:
         reply_func = update.message.reply_text
 
-    tire_id  = ctx.user_data.get("gallery_id")
-    new_urls = ctx.user_data.get("gallery_new_urls", [])
+    tire_id = ctx.user_data.get("gallery_id")
+    photos: list[bytes] = list(ctx.user_data.get("gallery_photos") or [])
 
-    if not new_urls:
+    if not tire_id or not photos:
         await reply_func("Жодного фото не надіслано.", reply_markup=main_menu_keyboard())
+        ctx.user_data.clear()
         return ConversationHandler.END
 
-    total = photos_gallery_count(tire_id)
+    await reply_func(f"⏳ Зберігаю {len(photos)} фото (старі видаляю)…")
+    stats = await asyncio.to_thread(
+        _persist_lot_photos, tire_id, photos, replace=True,
+    )
+    q = " + quick" if stats.get("quick") else ""
     await reply_func(
-        f"✅ *{len(new_urls)} фото додано* для ID {tire_id}\n"
-        f"Всього в галереї: {total}\n\n"
+        f"✅ *Галерея #{tire_id} оновлена*\n"
+        f"{stats.get('gallery', 0)} фото{q}\n\n"
         f"Готуємо пост: /post {tire_id}",
         parse_mode="Markdown",
         reply_markup=main_menu_keyboard(),
@@ -3088,7 +3092,6 @@ async def post_nophoto_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) 
     await query.message.reply_text(
         f"✅ Пост для *#{tire_id}* готовий _(без фото)_",
         parse_mode="Markdown",
-        reply_markup=main_menu_keyboard(),
     )
     await _send_ka_draft(query.message, tire, [])
 
@@ -3291,6 +3294,7 @@ def main() -> None:
         ],
         name="add_tire",
         per_message=False,
+        allow_reentry=True,
     )
 
     # ── Conversation: /addphoto ───────────────────────────────────────────────
@@ -3317,6 +3321,7 @@ def main() -> None:
         ],
         name="add_gallery",
         per_message=False,
+        allow_reentry=True,
     )
 
     # ── Conversation: /process (інтерактивна обробка фото) ────────────────────
@@ -3343,6 +3348,7 @@ def main() -> None:
         name="process_photos",
         per_user=True,
         per_message=False,
+        allow_reentry=True,
     )
 
     # ── Conversation: /importphoto ────────────────────────────────────────────
@@ -3373,6 +3379,7 @@ def main() -> None:
         ],
         name="import_photos",
         per_message=False,
+        allow_reentry=True,
     )
 
     # ── Conversations (реєструємо ПЕРШИМИ, щоб перехоплювали свої callback/команди) ──

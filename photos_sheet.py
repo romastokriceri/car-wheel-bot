@@ -197,6 +197,33 @@ def mark_used_in_post(tire_id: str) -> bool:
         return False
 
 
+def clear_photos_for_tire(tire_id: str) -> int:
+    """
+    Видаляє всі рядки Photos для tire_id (знизу вгору).
+    Повертає кількість видалених рядків.
+    """
+    tid = str(tire_id).strip().zfill(4)
+    try:
+        sheet = _get_sheet()
+        all_rows = _get_all_records_positional(sheet)
+        rows_to_delete = sorted(
+            (
+                int(r["_row"])
+                for r in all_rows
+                if str(r.get("Tire_ID", "")).strip().zfill(4) == tid
+            ),
+            reverse=True,
+        )
+        for row_num in rows_to_delete:
+            sheet.delete_rows(row_num)
+        if rows_to_delete:
+            logger.info(f"Photos sheet: cleared {len(rows_to_delete)} rows for {tid}")
+        return len(rows_to_delete)
+    except Exception as e:
+        logger.error(f"clear_photos_for_tire error: {e}")
+        return 0
+
+
 def get_photo_coverage() -> dict[str, dict]:
     """
     Індекс по Photos-аркушу: які ID пройшли через бота і чи є галерея / KA.

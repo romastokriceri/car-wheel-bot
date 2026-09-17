@@ -6,7 +6,7 @@ function canonStatus(raw) {
   var s = String(raw || "").trim().toLowerCase();
   if (!s) return "lager";
   if (["verkauft", "продано", "sold", "продан"].indexOf(s) !== -1) return "verkauft";
-  if (["grau", "сірий", "сіре", "сірі", "gray", "grey", "резерв"].indexOf(s) !== -1) return "grau";
+  if (["grau", "сірий", "сіре", "сірі", "gray", "grey", "резерв", "в резерві"].indexOf(s) !== -1) return "grau";
   if (["pending", "в очікуванні", "в очiкуваннi", "warten"].indexOf(s) !== -1) return "pending";
   if (["lager", "доступно", "available", "verfügbar", "verfuegbar"].indexOf(s) !== -1) return "lager";
   return s;
@@ -24,6 +24,40 @@ function statusLabelUk(raw) {
   if (c === "pending")  return "В очікуванні";
   if (c === "lager")    return "Доступно";
   return String(raw || "").trim() || "Доступно";
+}
+
+/** Фарбує рядок Tires/Диски на всю ширину аркуша за статусом. */
+function colorSourceStatusRow_(sheet, row, status) {
+  if (!sheet || row < 3) return;
+  var lastCol = Math.max(sheet.getLastColumn(), 25);
+  var label = statusLabelUk(status);
+  var bg = STATUS_COLORS[label] || STATUS_COLORS[canonStatus(status)] || null;
+  var rng = sheet.getRange(row, 1, 1, lastCol);
+  if (bg) {
+    rng.setBackground(bg);
+  } else {
+    rng.setBackground(null);
+  }
+}
+
+/** Разова / меню: перефарбувати всі рядки Tires і Диски за Status. */
+function colorAllStatusRows() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheets = [ss.getSheetByName(SOURCE), ss.getSheetByName(SOURCE_DISKS)];
+  var painted = 0;
+  for (var s = 0; s < sheets.length; s++) {
+    var sheet = sheets[s];
+    if (!sheet || sheet.getLastRow() < 3) continue;
+    var statusCol = (sheet.getName() === SOURCE) ? (T_STATUS + 1) : (D_STATUS + 1);
+    var last = sheet.getLastRow();
+    for (var r = 3; r <= last; r++) {
+      var st = sheet.getRange(r, statusCol).getValue();
+      if (!String(sheet.getRange(r, (sheet.getName() === SOURCE ? T_ID : D_ID) + 1).getValue() || "").trim()) continue;
+      colorSourceStatusRow_(sheet, r, st);
+      painted++;
+    }
+  }
+  SpreadsheetApp.getUi().alert("Перефарбовано рядків: " + painted);
 }
 
 /** "195/60" + "R18" → "195/60 R18" (як join_grosse у Python). */
@@ -97,6 +131,7 @@ function syncStatusToTwinSheet_(sourceName, row, rawStatus) {
       if (String(twin.getRange(r, twinStatusCol).getValue()) !== rawStatus) {
         twin.getRange(r, twinStatusCol).setValue(rawStatus);
       }
+      try { colorSourceStatusRow_(twin, r, rawStatus); } catch (e) {}
       break;
     }
   }
@@ -163,6 +198,7 @@ function getIndirectCosts(ss, yearMonth) {
  }
  total += getAccountingCosts(ss, yearMonth);
  return total;
+}
 
 function getArchiveHeaderMap(sheet) {
  var lastCol = sheet.getLastColumn();

@@ -511,15 +511,25 @@ _SAISON_ALIASES: dict[str, str] = {
     "зима":     "winter",
     "зимові":   "winter",
     "зимова":   "winter",
+    "зимние":   "winter",
+    "зимний":   "winter",
     "winter":   "winter",
+    "winterreifen": "winter",
     "літо":     "sommer",
     "літні":    "sommer",
     "літня":    "sommer",
+    "лето":     "sommer",
+    "летние":   "sommer",
+    "летняя":   "sommer",
+    "летний":   "sommer",
     "sommer":   "sommer",
+    "sommerreifen": "sommer",
     "summer":   "sommer",
     "всесезон": "ganzjahres",
     "всесезонні": "ganzjahres",
+    "всесезонные": "ganzjahres",
     "ganzjahres": "ganzjahres",
+    "ganzjahresreifen": "ganzjahres",
     "all season": "ganzjahres",
     "allseason":  "ganzjahres",
 }
@@ -979,6 +989,69 @@ def search_tires(query: str) -> list[dict]:
         f"{len(results)} results ({len(scored_results)} fuzzy-scored)"
     )
     return results
+
+
+_SAISON_EMOJI = {"Sommer": "☀️", "Winter": "❄️", "Ganzjahres": "🌦"}
+
+
+def _md_escape(text: str) -> str:
+    if not text:
+        return text
+    for ch in ("*", "_", "`", "["):
+        text = text.replace(ch, "\\" + ch)
+    return text
+
+
+def format_find_results(query: str, results: list[dict] | None = None) -> str:
+    """
+    Текст відповіді пошуку по складу (той самий формат, що й кнопка «Пошук»).
+    Якщо results=None — викликає search_tires(query).
+    """
+    if results is None:
+        results = search_tires(query)
+    safe_query = _md_escape(query)
+    if not results:
+        return f"❌ *Не знайдено:* `{safe_query}`\n\nСпробуй інший запит."
+
+    is_fuzzy = bool(results[0].get("_fuzzy"))
+    if is_fuzzy:
+        lines = [f"🤔 *Точного збігу для* `{safe_query}` *нема, можливо ти мав на увазі:*\n"]
+    else:
+        lines = [f"🔍 *Знайдено {len(results)} шт. для* `{safe_query}`:\n"]
+
+    for t in results:
+        tid    = _md_escape(str(t.get("id", "?")))
+        marke  = _md_escape(str(t.get("marke", "")))
+        modell = _md_escape(str(t.get("modell", "")))
+        status = _md_escape(str(t.get("status", "")))
+        preis  = _md_escape(str(t.get("preis", "")))
+
+        if t.get("item_type") == "felgen":
+            grosse = _md_escape(str(t.get("grosse", "")))
+            pcd    = f" | PCD {_md_escape(str(t['pcd']))}" if t.get("pcd") else ""
+            et     = f" | ET {_md_escape(str(t['et']))}"   if t.get("et")  else ""
+            zoll   = f" | {_md_escape(str(t['zoll']))}\""  if t.get("zoll") else ""
+            dia    = f" | DIA {_md_escape(str(t['dia']))}" if t.get("dia") else ""
+            set_info = f" | {_md_escape(str(t['set']))}x"  if t.get("set") else ""
+            lines.append(
+                f"🔩 *#{tid}* — {marke} {modell}\n"
+                f"  {grosse}{zoll}{pcd}{et}{dia}{set_info} | 💶 {preis}"
+                + (f" | _{status}_" if status else "")
+            )
+        else:
+            grosse    = str(t.get("grosse", ""))
+            felgentyp = str(t.get("felgentyp", ""))
+            size_full = _md_escape(join_grosse(grosse, felgentyp))
+            emoji     = _SAISON_EMOJI.get(t.get("saison", ""), "")
+            profil    = f" | {_md_escape(str(t['profil_mm']))}мм" if t.get("profil_mm") else ""
+            set_info  = f" | {_md_escape(str(t['set']))}x" if t.get("set") else ""
+            lines.append(
+                f"*#{tid}* — {marke} {modell}\n"
+                f"  {size_full} {emoji}{profil}{set_info} | 💶 {preis}"
+                + (f" | _{status}_" if status else "")
+            )
+
+    return "\n".join(lines)
 
 
 def get_recent_tires(limit: int = 10) -> list[dict]:

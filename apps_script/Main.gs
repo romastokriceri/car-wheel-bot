@@ -23,6 +23,7 @@ function onEdit(e) {
      if (!isSoldStatus(value)) dateCell.setValue("");
    }
    syncStatusToTwinSheet_(SOURCE, row, value);
+   try { colorSourceStatusRow_(sheet, row, value); } catch (cErr) {}
  }
 
  // ── 2. Автодата та синхронізація для листа ДИСКІВ ──
@@ -39,7 +40,10 @@ function onEdit(e) {
    } else if (statusChanged && (!value || value === "undefined" || isActiveStock(value) || isGrauStatus(value))) {
      if (!isSoldStatus(value)) sheet.getRange(row, D_VERKAUF_DAT + 1).setValue("");
    }
-   if (statusChanged) syncStatusToTwinSheet_(SOURCE_DISKS, row, value);
+   if (statusChanged) {
+     syncStatusToTwinSheet_(SOURCE_DISKS, row, value);
+     try { colorSourceStatusRow_(sheet, row, value); } catch (cErr2) {}
+   }
  }
 
  // ── 3. ✅ Tires головна — і закупівельна, і продажна ціна шини
@@ -345,7 +349,8 @@ function onOpen() {
    .addItem("💶 Синхронізувати ціни (Tires → Диски)", "syncAllDiskPricesFromTires")
    .addItem("📒 Створити аркуш Бухгалтерія", "ensureAccountingSheet")
    .addItem("🎯 Підсвітити Preis vs ринок", "preisMarktHighlight")
-   .addItem("📐 Заповнити Markt_* (формула, без AI)", "marktBandsAuffuellenFormula");
+   .addItem("📐 Заповнити Markt_* (формула, без AI)", "marktBandsAuffuellenFormula")
+   .addItem("🎨 Перефарбувати статуси (сірий/продано…)", "colorAllStatusRows");
 
  if (typeof syncAllToUnified === "function") {
    menu.addItem("🔄 Синхронізувати → Зведена_База", "syncAllToUnified");

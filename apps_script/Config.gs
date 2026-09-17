@@ -131,6 +131,7 @@ var STATUS_COLORS = {
  "pending":      "#fff9c4",
  "Сірий":        "#eceff1",
  "grau":         "#eceff1",
+ "В резерві":    "#eceff1",
 };
 
 var K_ID          = 1;

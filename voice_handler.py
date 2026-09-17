@@ -86,12 +86,70 @@ _STOP = {
     "клієнт", "клиент", "покупець", "покупатель", "kunde", "customer", "client",
     "для", "це", "было", "було", "the", "a", "an", "der", "die", "das", "den",
     "und", "and", "и", "і", "fuer", "für", "for", "to", "lot",
+    # search trigger words (не йдуть у query / клієнт)
+    "пошук", "пошукай", "шукай", "шукати", "пошукати",
+    "поиск", "поискать", "найди", "найти", "найти",
+    "suchen", "suche", "search", "find", "finde", "lookup",
+}
+
+_SEARCH_RE = re.compile(
+    r"\b("
+    r"пошук|пошукай|шукай|шукати|пошукати|"
+    r"поиск|поискать|найди|найти|"
+    r"suchen|suche|"
+    r"search|find|finde|lookup"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_SOLD_RE = re.compile(
+    r"\b(продано|продав|продала|продали|продаж|продан|"
+    r"verkauft|verkaufen|verkauf|"
+    r"sold|sell|sale)\b",
+    re.IGNORECASE,
+)
+
+_FELGEN_RE = re.compile(
+    r"\b("
+    r"диск|диски|дисках|дисками|с\s*дисками|з\s*дисками|"
+    r"felge|felgen|alufelgen|alu|"
+    r"räder|rader|raeder|komplet|komplett|"
+    r"wheels?|rims?"
+    r")\b",
+    re.IGNORECASE,
+)
+
+# Розмір у суржику: «195 на 60 на ер17», «225 auf 45 R17», «195/60R16»
+# «195 на 60 на ер17» / «195 60 r17» / «195/60R17»
+_SIZE_SPOKEN_RE = re.compile(
+    r"\b(\d{3})\s*(?:на|auf|slash|/)?\s*(\d{2})\s*"
+    r"(?:(?:на|auf|slash|/)\s*)?"
+    r"(?:r|ер|эр|er)?\s*(\d{2})([cс]?)\b",
+    re.IGNORECASE,
+)
+_SIZE_COMPACT_RE = re.compile(
+    r"\b(\d{3})\s*/\s*(\d{2})\s*(?:r|ер|эр|er)?\s*(\d{2})([cс]?)\b",
+    re.IGNORECASE,
+)
+
+_SAISON_VOICE = {
+    "зима": "Winter", "зимові": "Winter", "зимовые": "Winter", "зимние": "Winter",
+    "зимовий": "Winter", "зимний": "Winter",
+    "winter": "Winter", "winterreifen": "Winter",
+    "літо": "Sommer", "літні": "Sommer", "літня": "Sommer",
+    "лето": "Sommer", "летние": "Sommer", "летняя": "Sommer", "летний": "Sommer",
+    "sommer": "Sommer", "sommerreifen": "Sommer", "summer": "Sommer",
+    "всесезон": "Ganzjahres", "всесезонні": "Ganzjahres", "всесезонные": "Ganzjahres",
+    "ganzjahres": "Ganzjahres", "ganzjahresreifen": "Ganzjahres",
+    "allseason": "Ganzjahres", "allwetter": "Ganzjahres",
 }
 
 
 @dataclass
 class VoiceIntent:
     transcript: str
+    kind: str = "update"  # "search" | "update"
+    search_query: Optional[str] = None
     tire_id: Optional[str] = None
     status: Optional[str] = None
     price: Optional[str] = None
@@ -106,7 +164,8 @@ def _normalize(text: str) -> str:
     t = t.replace("ß", "ss")
     t = t.replace("євро", "євро").replace("евро", "євро").replace("euros", "euro")
     t = re.sub(r"[#№]", " ", t)
-    t = re.sub(r"[^\wа-яіїєґäöüß\- ]+", " ", t, flags=re.IGNORECASE)
+    # лишаємо "/" для розміру 225/45; решту пунктуації — пробіл
+    t = re.sub(r"[^\wа-яіїєґäöüß/\- ]+", " ", t, flags=re.IGNORECASE)
     t = re.sub(r"\s+", " ", t).strip()
     return t
 
@@ -119,7 +178,6 @@ def _de_compound(word: str) -> Optional[int]:
     left, _, right = w.partition("und")
     if left in _ONES and right in _TENS:
         return _TENS[right] + _ONES[left]
-    # оригінал з умляутами
     if word.replace("und", "|").count("|"):
         a, _, b = word.partition("und")
         if a in _ONES and b in _TENS:
@@ -159,22 +217,94 @@ def _spoken_numbers(tokens: list[str]) -> list[int]:
     return found
 
 
+def build_search_query(transcript: str) -> str:
+    """
+    З ГС-фразу будує текстовий запит для search_tires / format_find_results.
+    Приклад: «пошук 195 на 60 на ер17 з дисками зима»
+      → «195/60 R17 felgen Winter»
+    """
+    raw = _normalize(transcript)
+    raw = _SEARCH_RE.sub(" ", raw)
+
+    parts: list[str] = []
+    used_spans: list[tuple[int, int]] = []
+
+    def _overlaps(span: tuple[int, int]) -> bool:
+        a, b = span
+        return any(a < ub and b > ua for ua, ub in used_spans)
+
+    def _add_size(m: re.Match) -> None:
+        if _overlaps(m.span()):
+            return
+        c = (m.group(4) or "").lower().replace("с", "c")
+        parts.append(f"{m.group(1)}/{m.group(2)}")
+        parts.append(f"R{m.group(3)}{c.upper() if c else ''}".rstrip())
+        used_spans.append(m.span())
+
+    for m in _SIZE_COMPACT_RE.finditer(raw):
+        _add_size(m)
+    for m in _SIZE_SPOKEN_RE.finditer(raw):
+        _add_size(m)
+
+    # диски: зʼїдаємо весь матч (і «з дисками»), щоб не лишалось «з»
+    for m in _FELGEN_RE.finditer(raw):
+        used_spans.append(m.span())
+    if _FELGEN_RE.search(raw):
+        parts.append("felgen")
+
+    for word, canon in _SAISON_VOICE.items():
+        for m in re.finditer(rf"\b{re.escape(word)}\b", raw):
+            used_spans.append(m.span())
+            if canon not in parts:
+                parts.append(canon)
+
+    # решта токенів (бренд тощо), крім уже «зʼїдених» розміром
+    def _covered(i: int) -> bool:
+        return any(a <= i < b for a, b in used_spans)
+
+    leftover_tokens: list[str] = []
+    for m in re.finditer(r"\S+", raw):
+        if _covered(m.start()):
+            continue
+        t = m.group(0)
+        if t in _STOP or t in _SAISON_VOICE:
+            continue
+        if _FELGEN_RE.fullmatch(t):
+            continue
+        if re.fullmatch(r"(на|auf|slash|/|r|ер|эр|er|з|с|mit|with|und|и|і)", t):
+            continue
+        leftover_tokens.append(t)
+
+    # бренди / модель після розміру
+    parts.extend(leftover_tokens)
+
+    q = " ".join(p for p in parts if p).strip()
+    q = re.sub(r"\s+", " ", q)
+    return q
+
+
 def parse_voice_command(transcript: str) -> VoiceIntent:
-    """Витягує ID / статус / ціну / клієнта з тексту Whisper (uk/ru/de/en)."""
+    """Витягує пошук АБО ID / статус / ціну / клієнта з тексту Whisper (uk/ru/de/en)."""
     intent = VoiceIntent(transcript=(transcript or "").strip())
     raw = _normalize(transcript)
     if not raw:
         intent.reason = "порожній транскрипт"
         return intent
 
+    # ── 1) Пошук має пріоритет, якщо є тригер-слово ──────────────────────────
+    if _SEARCH_RE.search(raw) and not _SOLD_RE.search(raw):
+        intent.kind = "search"
+        q = build_search_query(transcript)
+        if not q:
+            intent.reason = "пошук без розміру / фільтрів"
+            return intent
+        intent.search_query = q
+        intent.ok = True
+        return intent
+
     tokens = raw.split()
 
-    if re.search(
-        r"\b(продано|продав|продала|продали|продаж|продан|"
-        r"verkauft|verkaufen|verkauf|"
-        r"sold|sell|sale)\b",
-        raw,
-    ):
+    if _SOLD_RE.search(raw):
         intent.status = "verkauft"
     elif re.search(
         r"\b(сір(ий|е|і)|сер(ый|ое|ые)|grau|gray|grey|резерв|reserve)\b",
@@ -252,7 +382,7 @@ def parse_voice_command(transcript: str) -> VoiceIntent:
             intent.client = " ".join(leftover[:3]).title()
 
     if not intent.tire_id and not intent.status and not intent.price:
-        intent.reason = "немає ID / статусу / ціни"
+        intent.reason = "немає ID / статусу / ціни (або скажи «пошук …»)"
         return intent
     if not intent.tire_id:
         intent.reason = "не розпізнав ID лота"
@@ -301,8 +431,10 @@ def transcribe_file(path: str) -> str:
         beam_size=5,
         vad_filter=True,
         initial_prompt=(
-            "Lot ID Reifen. verkauft sold продано продано. "
-            "grau grey сірий серый. Preis price цена ціна Euro. "
+            "пошук поиск suchen search. 195 на 60 на ер17. 225/45 R17. "
+            "Felgen Alufelgen диски. Winter Sommer. "
+            "Lot ID Reifen. verkauft sold продано. "
+            "grau grey сірий. Preis Euro. "
             "achtzig eighty вісімдесят восемьдесят."
         ),
     )
@@ -322,11 +454,28 @@ def format_intent(intent: VoiceIntent, tire: Optional[dict]) -> str:
     lines = [f"🎙 {tr}", ""]
     if intent.seller:
         lines.append(f"Хто сказав: *{intent.seller}*")
+
+    if intent.kind == "search":
+        lines.append(f"Пошук → `{intent.search_query or '—'}`")
+        if not intent.ok:
+            lines.append("")
+            lines.append(f"❓ {intent.reason}")
+            lines.append(
+                "Приклад: «пошук 195 на 60 на ер17» / «suchen 225/45 R17 Felgen»"
+            )
+        return "\n".join(lines)
+
     if intent.tire_id:
         lines.append(f"Лот: *#{intent.tire_id}*")
         if tire:
             marke = tire.get("marke") or tire.get("felgen_marke") or ""
-            lines.append(f"Зараз: {marke} {tire.get('grosse') or ''} · {tire.get('status') or '—'} · {tire.get('preis') or '—'}")
+            cur_preis = str(tire.get("preis") or "—")
+            lines.append(
+                f"Зараз: {marke} {tire.get('grosse') or ''} · "
+                f"{tire.get('status') or '—'} · {cur_preis}"
+            )
+            if intent.price and str(intent.price) != str(tire.get("preis") or "").strip():
+                lines.append(f"Ціна в таблиці *{cur_preis}* → буде *{intent.price}€*")
         else:
             lines.append("⚠️ Цього ID немає в таблиці.")
     if intent.status:
@@ -334,13 +483,13 @@ def format_intent(intent: VoiceIntent, tire: Optional[dict]) -> str:
     if intent.price:
         lines.append(f"Ціна → *{intent.price}€*")
     if intent.client:
-        lines.append(f"Клієнт → *{intent.client}*")
+        lines.append(f"Клієнт / коментар → *{intent.client}*")
     if not intent.ok:
         lines.append("")
         lines.append(f"❓ {intent.reason}")
         lines.append(
-            "Приклад: «вісімдесят продано» / «achtzig verkauft» / "
-            "«eighty sold» / «восемьдесят продано»"
+            "Приклад: «вісімдесят продано сімдесят євро Маркусу» / "
+            "«пошук 195 на 60 на ер17»"
         )
     return "\n".join(lines)
 
@@ -356,7 +505,8 @@ def apply_voice_intent(intent: VoiceIntent) -> str:
         return f"#{intent.tire_id} не знайдено"
 
     updates: dict[str, Any] = {}
-    if intent.price:
+    old_preis = str(tire.get("preis") or "").strip()
+    if intent.price and str(intent.price) != old_preis:
         updates["preis"] = intent.price
     if intent.client:
         updates["client"] = intent.client
@@ -371,8 +521,15 @@ def apply_voice_intent(intent: VoiceIntent) -> str:
     if intent.status:
         ok_status = set_status(intent.tire_id, intent.status)
 
+    bits = [f"✅ #{intent.tire_id} записано"]
+    if intent.status:
+        bits.append(f"статус `{intent.status}`")
+    if intent.price and str(intent.price) != old_preis:
+        bits.append(f"ціна {old_preis or '—'}→{intent.price}€")
+    elif intent.price:
+        bits.append(f"ціна без змін ({intent.price}€)")
     if ok_fields and ok_status:
-        return f"✅ #{intent.tire_id} записано"
+        return " · ".join(bits)
     return f"⚠️ Частково: поля={ok_fields} статус={ok_status}"
 
 
@@ -443,6 +600,22 @@ async def handle_voice(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
 
     intent = parse_voice_command(text)
     intent.seller = seller
+
+    # ── Пошук: одразу той самий текст, що кнопка «Пошук» ─────────────────────
+    if intent.kind == "search" and intent.ok and intent.search_query:
+        from sheets import format_find_results
+        header = format_intent(intent, None)
+        body = await asyncio.to_thread(format_find_results, intent.search_query)
+        await status.edit_text(
+            f"{header}\n\n{body}",
+            parse_mode="Markdown",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("🔍 Шукати ще", callback_data="menu_find"),
+                InlineKeyboardButton("◀️ Меню", callback_data="menu_back"),
+            ]]),
+        )
+        return
+
     tire = None
     if intent.tire_id:
         from sheets import get_tire_by_id

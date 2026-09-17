@@ -131,8 +131,3 @@ function writeToSheet_(rows) {
  // саме так влаштовані старі коректні рядки в таблиці)
  sheet.getRange(FIRST_DATA_ROW, 2, rows.length, rows[0].length).setValues(rows);
 }
-
-
-/**
-* ── Допоміжна функція: перевірити, скільки і яких файлів бачить Cloudinary,
-*    БЕЗ запису в таблицю. Корисно прогнати перед реальним sync.
