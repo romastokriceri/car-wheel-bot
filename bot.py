@@ -3409,7 +3409,7 @@ def main() -> None:
         menu_callback,
         pattern="^menu_(list|back|find|car|fitment|post|stock|sticker|info|value|acc)$",
     ))
-    app.add_handler(CallbackQueryHandler(info_callback,         pattern="^info_(notbot|nophoto|stats|grau)$"))
+    app.add_handler(CallbackQueryHandler(info_callback,         pattern="^info_(notbot|nophoto|stats|grau|top)$"))
     app.add_handler(CallbackQueryHandler(print_callback,        pattern=r"^print_\d+$"))
     app.add_handler(CallbackQueryHandler(post_nophoto_callback, pattern=r"^post_nophoto_"))
     app.add_handler(CallbackQueryHandler(ka_json_callback, pattern=r"^ka_json_\d+$"))
