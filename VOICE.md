@@ -67,8 +67,10 @@ cd ~/Desktop/carwheel-bot/app   # або де bot.py
 source ../.venv/bin/activate    # або .venv у app
 
 pip install "setuptools>=65,<71" wheel
-pip install "torch>=1.13.1,<2.3"
+pip install "torch>=1.13.1,<2.3" "numpy>=1.23,<2"
 pip install --no-build-isolation "openai-whisper==20240930"
+# якщо вже встиг поставити numpy 2.x:
+pip install "numpy>=1.23,<2"
 ```
 
 Перевірка:
