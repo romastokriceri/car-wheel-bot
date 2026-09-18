@@ -343,7 +343,6 @@ function archiveSoldAll() {
 // =============================================================================
 function onOpen() {
  try { ensureAccountingSheet(); } catch (e) {}
- try { ensureMarktHeaders_(); } catch (e) {}
  var menu = SpreadsheetApp.getUi().createMenu("🔧 Reifen-Tools")
    .addItem("📦 Архівувати продані (шини + диски)", "archiveSoldAll")
    .addItem("📊 Оновити Dashboard", "updateDashboard")

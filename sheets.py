@@ -257,7 +257,7 @@ def add_felgen(
         sheet  = client.open_by_key(GOOGLE_SHEETS_ID).worksheet(FELGEN_SHEET_NAME)
 
         values_by_col = {
-            FCOL_STATUS:     "lager",
+            FCOL_STATUS:     "Доступно",
             FCOL_ID:         felgen_id,
             FCOL_MARKE:      canonicalize_brand(felgen_data.get("felgen_marke") or ""),
             FCOL_MODELL:     felgen_data.get("felgen_modell") or "",
@@ -297,7 +297,7 @@ def add_tire(vision_data: dict, price: str, set_count: str, tire_id: str | None 
         raw_grosse, raw_felgtyp = split_grosse(raw_grosse)
 
     values_by_col = {
-        COL_STATUS:       "lager",
+        COL_STATUS:       "Доступно",
         COL_ID:           tire_id,
         COL_MARKE:        canonicalize_brand(vision_data.get("marke") or ""),
         COL_MODELL:       vision_data.get("modell")    or "",
@@ -672,21 +672,17 @@ def find_size_brand_matches(item_type: str, marke: str, size_full: str, exclude_
 def set_status(item_id: str, status: str) -> bool:
     """
     Пише статус в Tires і/або Диски за ID.
-
-    "Комплект" визначається НЕ прапорцем item_type від викликаючого коду
-    (той може бути застарілим, невідомим або просто не переданим — тоді
-    синхронізація тихо ламається), а фактичною наявністю цього ID в обох
-    листах одночасно. Якщо ID є і в Tires, і в Диски — це комплект, і статус
-    пишеться в обидва листи. Якщо тільки в одному — тільки туди.
+    У таблицю — українські підписи: Доступно / Сірий / Продано.
     """
     numeric = item_id.lstrip("0") or "0"
+    label = status_label_uk(status)
     wrote_any = False
 
     try:
         sheet = _get_sheet()
         cell = sheet.find(item_id, in_column=COL_ID) or sheet.find(numeric, in_column=COL_ID)
         if cell:
-            sheet.update_cell(cell.row, COL_STATUS, status)
+            sheet.update_cell(cell.row, COL_STATUS, label)
             wrote_any = True
     except Exception as e:
         logger.error(f"set_status (Tires) error: {e}")
@@ -695,7 +691,7 @@ def set_status(item_id: str, status: str) -> bool:
         felgen_sheet = _get_client().open_by_key(GOOGLE_SHEETS_ID).worksheet(FELGEN_SHEET_NAME)
         cell = felgen_sheet.find(item_id, in_column=FCOL_ID) or felgen_sheet.find(numeric, in_column=FCOL_ID)
         if cell:
-            felgen_sheet.update_cell(cell.row, FCOL_STATUS, status)
+            felgen_sheet.update_cell(cell.row, FCOL_STATUS, label)
             wrote_any = True
     except Exception as e:
         logger.error(f"set_status (Диски) error: {e}")

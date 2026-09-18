@@ -64,7 +64,7 @@ from kleinanzeigen_draft import build_kleinanzeigen_draft
 from post_generator import generate_kleinanzeigen_post
 from sheets import add_tire, add_felgen, get_recent_tires, get_tire_by_id, get_felgen_by_id, search_tires, format_find_results, join_grosse, join_felgen_grosse
 from sheets import _get_sheet, get_next_id, update_tire_fields, find_size_brand_matches, set_status
-from sheets import set_photo_folder, get_stock_stats, add_expense, set_market_band
+from sheets import set_photo_folder, get_stock_stats, add_expense
 from sticker_generator import StickerConfig, StickerGenerator
 from sticker_generator import Tire as StickerTire
 from valuation import (
@@ -920,12 +920,7 @@ async def _do_value(msg, raw_id: str) -> None:
             disable_web_page_preview=True,
         )
     result = await gemini_task
-    band = band_from_valuation(result) or quick
-    if band and tire_id:
-        try:
-            set_market_band(tire_id, band, source=(band.get("pricing_method") or "gemini"))
-        except Exception as e:
-            logger.warning("set_market_band after /value: %s", e)
+    # Оцінка лише в чат — у таблицю Markt_* / Preis не пишемо
     urls = market_search_urls(item)
     summary = format_valuation_summary(result)
     summary += f"\n\n[KA пошук]({urls['kleinanzeigen']}) · [eBay sold]({urls['ebay']})"
@@ -2446,13 +2441,7 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, for
     if force_status:
         set_status(saved_id, force_status)
 
-    # Ринковий діапазон у таблицю (для підсвітки Preis) — лише якщо є рядок у Tires
-    band = ctx.user_data.get("market_band")
-    if band and item_type != "felge":
-        try:
-            set_market_band(saved_id, band, source=band.get("pricing_method") or "gemini")
-        except Exception as e:
-            logger.warning("set_market_band after save: %s", e)
+    # Markt_* у таблицю під час оцінки/збереження більше не пишемо
 
     is_last_in_batch = not ctx.user_data.get("batch_queue")
     status_note = "\n🩶 Статус: *сірий* (резерв, не рекламувати окремо)" if force_status else ""

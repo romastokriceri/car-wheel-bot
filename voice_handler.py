@@ -447,6 +447,8 @@ def transcribe_file(path: str) -> str:
 
 
 def format_intent(intent: VoiceIntent, tire: Optional[dict]) -> str:
+    from sheets import status_label_uk
+
     tr = intent.transcript
     for ch in ("*", "_", "`", "["):
         tr = tr.replace(ch, "\\" + ch)
@@ -478,11 +480,11 @@ def format_intent(intent: VoiceIntent, tire: Optional[dict]) -> str:
         else:
             lines.append("⚠️ Цього ID немає в таблиці.")
     if intent.status:
-        lines.append(f"Статус → `{intent.status}`")
+        lines.append(f"Статус → *{status_label_uk(intent.status)}*")
     if intent.price:
         lines.append(f"Ціна → *{intent.price}€*")
     if intent.client:
-        lines.append(f"Клієнт / коментар → *{intent.client}*")
+        lines.append(f"Клієнт → *{intent.client}*")
     if not intent.ok:
         lines.append("")
         lines.append(f"❓ {intent.reason}")
@@ -494,8 +496,7 @@ def format_intent(intent: VoiceIntent, tire: Optional[dict]) -> str:
 
 
 def apply_voice_intent(intent: VoiceIntent) -> str:
-    from datetime import date
-    from sheets import get_tire_by_id, set_status, update_tire_fields
+    from sheets import format_sheet_date, get_tire_by_id, set_status, status_label_uk, update_tire_fields
 
     if not intent.tire_id:
         return "Немає ID"
@@ -509,11 +510,9 @@ def apply_voice_intent(intent: VoiceIntent) -> str:
         updates["preis"] = intent.price
     if intent.client:
         updates["client"] = intent.client
-    note = f"ГС {intent.seller}: {intent.transcript[:180]}"
-    old = str(tire.get("comment") or "").strip()
-    updates["comment"] = (old + "\n" + note).strip() if old else note
+    # Коментар з ГС НЕ пишемо — лише якщо колись буде окремий інтент «коментар …»
     if intent.status == "verkauft":
-        updates["verkaufsdatum"] = date.today().isoformat()
+        updates["verkaufsdatum"] = format_sheet_date()
 
     ok_fields = update_tire_fields(intent.tire_id, updates) if updates else True
     ok_status = True
@@ -522,7 +521,7 @@ def apply_voice_intent(intent: VoiceIntent) -> str:
 
     bits = [f"✅ #{intent.tire_id} записано"]
     if intent.status:
-        bits.append(f"статус `{intent.status}`")
+        bits.append(f"статус *{status_label_uk(intent.status)}*")
     if intent.price and str(intent.price) != old_preis:
         bits.append(f"ціна {old_preis or '—'}→{intent.price}€")
     elif intent.price:
@@ -541,6 +540,106 @@ def voice_allowed(update: Update) -> bool:
     if chat and VOICE_CHAT_IDS and chat.id in VOICE_CHAT_IDS:
         return True
     return False
+
+
+def _voice_menu_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[
+        InlineKeyboardButton("◀️ Меню", callback_data="menu_back"),
+    ]])
+
+
+async def _voice_pipeline(
+    ctx: ContextTypes.DEFAULT_TYPE,
+    status_msg,
+    media,
+    seller: str,
+    ext: str,
+    message_id: int,
+) -> None:
+    """Транскрипт + розбір у фоні — основний хендлер уже відпустив чат."""
+    _ensure_dir()
+    src = build_filename(message_id, ext)
+    try:
+        tg_file = await media.get_file()
+        await tg_file.download_to_drive(src)
+    except Exception as e:
+        logger.error("voice download: %s", e, exc_info=True)
+        await status_msg.edit_text(
+            f"❌ Не вдалось завантажити ГС: {e}",
+            reply_markup=_voice_menu_kb(),
+        )
+        return
+
+    try:
+        text = await asyncio.to_thread(transcribe_file, src)
+    except FileNotFoundError:
+        await status_msg.edit_text(
+            "❌ Немає `ffmpeg`. На Mac: `brew install ffmpeg`, потім перезапусти бота.",
+            reply_markup=_voice_menu_kb(),
+        )
+        return
+    except ImportError:
+        await status_msg.edit_text(
+            "❌ Немає openai-whisper.\n"
+            "На Mac:\n"
+            "`pip install \"setuptools>=65,<71\" wheel`\n"
+            "`pip install --no-build-isolation \"openai-whisper==20240930\"`",
+            reply_markup=_voice_menu_kb(),
+        )
+        return
+    except Exception as e:
+        logger.error("transcribe: %s", e, exc_info=True)
+        await status_msg.edit_text(
+            f"❌ Транскрипт не вийшов: {e}",
+            reply_markup=_voice_menu_kb(),
+        )
+        return
+
+    if not text:
+        await status_msg.edit_text(
+            "❓ Whisper нічого не розібрав. Скажи ближче до мікрофона.",
+            reply_markup=_voice_menu_kb(),
+        )
+        return
+
+    intent = parse_voice_command(text)
+    intent.seller = seller
+
+    if intent.kind == "search" and intent.ok and intent.search_query:
+        from sheets import format_find_results
+        header = format_intent(intent, None)
+        body = await asyncio.to_thread(format_find_results, intent.search_query)
+        await status_msg.edit_text(
+            f"{header}\n\n{body}",
+            parse_mode="Markdown",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("🔍 Шукати ще", callback_data="menu_find"),
+                InlineKeyboardButton("◀️ Меню", callback_data="menu_back"),
+            ]]),
+        )
+        return
+
+    tire = None
+    if intent.tire_id:
+        from sheets import get_tire_by_id
+        tire = await asyncio.to_thread(get_tire_by_id, intent.tire_id)
+
+    body = format_intent(intent, tire)
+    pending = ctx.application.bot_data.setdefault("voice_pending", {})
+
+    if intent.ok and tire:
+        pending[str(status_msg.message_id)] = asdict(intent)
+        kb = InlineKeyboardMarkup([
+            [
+                InlineKeyboardButton("✅ Записати в таблицю", callback_data=f"voice_ok_{status_msg.message_id}"),
+                InlineKeyboardButton("❌ Ні", callback_data=f"voice_no_{status_msg.message_id}"),
+            ],
+            [InlineKeyboardButton("◀️ Меню", callback_data="menu_back")],
+        ])
+        await status_msg.edit_text(body, parse_mode="Markdown", reply_markup=kb)
+        return
+
+    await status_msg.edit_text(body, parse_mode="Markdown", reply_markup=_voice_menu_kb())
 
 
 async def handle_voice(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
@@ -563,79 +662,13 @@ async def handle_voice(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
             or str(update.effective_user.id)
         )
 
-    status = await msg.reply_text("🎙 Слухаю…")
-    _ensure_dir()
+    status = await msg.reply_text("🎙 Слухаю у фоні… Можна користуватись меню.")
     ext = "ogg" if msg.voice else "mp4"
-    src = build_filename(msg.message_id, ext)
-
-    try:
-        tg_file = await media.get_file()
-        await tg_file.download_to_drive(src)
-    except Exception as e:
-        logger.error("voice download: %s", e, exc_info=True)
-        await status.edit_text(f"❌ Не вдалось завантажити ГС: {e}")
-        return
-
-    try:
-        text = await asyncio.to_thread(transcribe_file, src)
-    except FileNotFoundError:
-        await status.edit_text(
-            "❌ Немає `ffmpeg`. На Mac: `brew install ffmpeg`, потім перезапусти бота."
-        )
-        return
-    except ImportError:
-        await status.edit_text(
-            "❌ Немає openai-whisper.\n"
-            "На Mac:\n"
-            "`pip install \"setuptools>=65,<71\" wheel`\n"
-            "`pip install --no-build-isolation \"openai-whisper==20240930\"`"
-        )
-        return
-    except Exception as e:
-        logger.error("transcribe: %s", e, exc_info=True)
-        await status.edit_text(f"❌ Транскрипт не вийшов: {e}")
-        return
-
-    if not text:
-        await status.edit_text("❓ Whisper нічого не розібрав. Скажи ближче до мікрофона.")
-        return
-
-    intent = parse_voice_command(text)
-    intent.seller = seller
-
-    # ── Пошук: одразу той самий текст, що кнопка «Пошук» ─────────────────────
-    if intent.kind == "search" and intent.ok and intent.search_query:
-        from sheets import format_find_results
-        header = format_intent(intent, None)
-        body = await asyncio.to_thread(format_find_results, intent.search_query)
-        await status.edit_text(
-            f"{header}\n\n{body}",
-            parse_mode="Markdown",
-            reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton("🔍 Шукати ще", callback_data="menu_find"),
-                InlineKeyboardButton("◀️ Меню", callback_data="menu_back"),
-            ]]),
-        )
-        return
-
-    tire = None
-    if intent.tire_id:
-        from sheets import get_tire_by_id
-        tire = get_tire_by_id(intent.tire_id)
-
-    body = format_intent(intent, tire)
-    pending = ctx.application.bot_data.setdefault("voice_pending", {})
-
-    if intent.ok and tire:
-        pending[str(status.message_id)] = asdict(intent)
-        kb = InlineKeyboardMarkup([[
-            InlineKeyboardButton("✅ Записати в таблицю", callback_data=f"voice_ok_{status.message_id}"),
-            InlineKeyboardButton("❌ Ні", callback_data=f"voice_no_{status.message_id}"),
-        ]])
-        await status.edit_text(body, parse_mode="Markdown", reply_markup=kb)
-        return
-
-    await status.edit_text(body, parse_mode="Markdown")
+    # Не блокуємо інші апдейти — Whisper йде в create_task
+    asyncio.create_task(
+        _voice_pipeline(ctx, status, media, seller, ext, msg.message_id),
+        name=f"voice_{msg.message_id}",
+    )
 
 
 async def voice_confirm_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
@@ -648,14 +681,21 @@ async def voice_confirm_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE)
     pending: dict = ctx.application.bot_data.setdefault("voice_pending", {})
     payload = pending.pop(mid, None)
     if data.startswith("voice_no_"):
-        await query.edit_message_text("❌ Не записував.")
+        await query.edit_message_text(
+            "❌ Не записував.",
+            reply_markup=_voice_menu_kb(),
+        )
         return
     if not payload:
-        await query.edit_message_text("⏱ Ця дія вже не дійсна. Надішли ГС ще раз.")
+        await query.edit_message_text(
+            "⏱ Ця дія вже не дійсна. Надішли ГС ще раз.",
+            reply_markup=_voice_menu_kb(),
+        )
         return
     intent = VoiceIntent(**payload)
     result = await asyncio.to_thread(apply_voice_intent, intent)
     await query.edit_message_text(
         format_intent(intent, None) + f"\n\n{result}",
         parse_mode="Markdown",
+        reply_markup=_voice_menu_kb(),
     )

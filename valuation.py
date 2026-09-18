@@ -601,9 +601,8 @@ def format_quick_band(band: dict, item: Optional[dict] = None) -> str:
         return ""
     urls = market_search_urls(item or {})
     lines = [
-        "⚡ *Швидкий орієнтир* _(без AI, ваші comps + формула)_",
-        f"🔹 {band.get('estimated_min_price_eur')}–"
-        f"{band.get('estimated_max_price_eur')} € · ціль *{band.get('estimated_target_price_eur')} €*",
+        "⚡ *Швидкий орієнтир* _(без AI)_",
+        f"🔹 Орієнтир: *{band.get('estimated_target_price_eur')} €*",
         f"📊 {band.get('pricing_method')} · {band.get('comps_used_count', 0)} comps",
         f"[KA пошук]({urls['kleinanzeigen']}) · [eBay sold]({urls['ebay']})",
     ]
@@ -696,10 +695,7 @@ def format_valuation_summary(data: dict) -> str:
     lines = [
         "💰 *Оцінка вартості* _(Gemini · ринок KA/eBay + ваші comps)_",
         "",
-        f"🔹 Мін: *{vs.get('estimated_min_price_eur', '—')} €*",
-        f"🔹 Ціль: *{vs.get('estimated_target_price_eur', '—')} €*",
-        f"🔹 Макс: *{vs.get('estimated_max_price_eur', '—')} €*",
-        f"🔹 Швидкий продаж: *{vs.get('quick_sale_price_eur', '—')} €*",
+        f"🔹 Орієнтир: *{vs.get('estimated_target_price_eur', '—')} €*",
         "",
         f"📊 Метод: *{ca.get('pricing_method', '—')}* "
         f"({ca.get('comps_used_count', 0)} comps, довіра: {ca.get('confidence_rating', '—')})",
