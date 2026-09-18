@@ -13,7 +13,7 @@
 4. У логах шукай: `Whisper lang=... text=...` — це сирий розпізнаний текст.
 
 Група `VOICE_CHAT_IDS` **не потрібна** для привату — достатньо `ALLOWED_USER_IDS`.  
-Потрібні: `ffmpeg`, `faster-whisper`, модель Whisper (перший раз скачається).
+Потрібні: `ffmpeg`, `openai-whisper` (не faster-whisper), модель Whisper (перший раз скачається).
 
 Швидкий тест **без мікрофона** (парсер):
 
@@ -59,12 +59,20 @@ Whisper: `WHISPER_LANGUAGE` порожньо = авто (uk/ru/de/en).
 
 ## Програми
 
+macOS 12 + Python 3.9 (без faster-whisper / ctranslate2):
+
 ```bash
-brew install ffmpeg   # або Windows: ffmpeg у PATH
+brew install ffmpeg
+python3 -m pip install --upgrade "pip<25" setuptools wheel
+pip install "torch>=1.13.1,<2.3"
+pip install "openai-whisper==20231117"
+# або все з requirements:
 pip install -r requirements.txt
 ```
 
-`WHISPER_MODEL=small` (точніше — `medium`). Перший ГС скачає модель.
+У `.env`: `WHISPER_MODEL=small` (або `base` — легше на старому Mac), `WHISPER_DEVICE=cpu`.
+
+Перший ГС скачає модель (~500 MB для small).
 
 ## Запис у таблицю (лише після «Записати»)
 

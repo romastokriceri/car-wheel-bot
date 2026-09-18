@@ -23,6 +23,7 @@ VOICE_CHAT_IDS: list[int] = [
 
 WHISPER_MODEL   = os.environ.get("WHISPER_MODEL", "small").strip()
 WHISPER_DEVICE  = os.environ.get("WHISPER_DEVICE", "cpu").strip()
+# Залишено для сумісності .env; openai-whisper його не використовує.
 WHISPER_COMPUTE = os.environ.get("WHISPER_COMPUTE", "int8").strip()
 # Порожньо = авто (uk/de/en/ru). Можна зафіксувати: uk, de, en, ru.
 WHISPER_LANGUAGE = os.environ.get("WHISPER_LANGUAGE", "").strip() or None

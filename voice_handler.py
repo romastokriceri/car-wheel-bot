@@ -402,21 +402,18 @@ def _ffmpeg_to_wav(src: str, dst: str) -> None:
 
 
 def _load_whisper():
+    """openai-whisper (не faster-whisper) — працює на macOS 12 + Python 3.9."""
     global _whisper_model
     with _whisper_lock:
         if _whisper_model is not None:
             return _whisper_model
-        from faster_whisper import WhisperModel
-        from config import WHISPER_COMPUTE, WHISPER_DEVICE, WHISPER_MODEL
-        logger.info(
-            "Whisper load model=%s device=%s compute=%s",
-            WHISPER_MODEL, WHISPER_DEVICE, WHISPER_COMPUTE,
-        )
-        _whisper_model = WhisperModel(
-            WHISPER_MODEL,
-            device=WHISPER_DEVICE,
-            compute_type=WHISPER_COMPUTE,
-        )
+        import whisper
+        from config import WHISPER_DEVICE, WHISPER_MODEL
+        device = WHISPER_DEVICE or "cpu"
+        if device not in ("cpu", "cuda"):
+            device = "cpu"
+        logger.info("Whisper (openai) load model=%s device=%s", WHISPER_MODEL, device)
+        _whisper_model = whisper.load_model(WHISPER_MODEL, device=device)
         return _whisper_model
 
 
@@ -425,21 +422,23 @@ def transcribe_file(path: str) -> str:
     _ffmpeg_to_wav(path, wav)
     from config import WHISPER_LANGUAGE
     model = _load_whisper()
-    segments, info = model.transcribe(
-        wav,
-        language=WHISPER_LANGUAGE,
-        beam_size=5,
-        vad_filter=True,
-        initial_prompt=(
-            "пошук поиск suchen search. 195 на 60 на ер17. 225/45 R17. "
-            "Felgen Alufelgen диски. Winter Sommer. "
-            "Lot ID Reifen. verkauft sold продано. "
-            "grau grey сірий. Preis Euro. "
-            "achtzig eighty вісімдесят восемьдесят."
-        ),
+    prompt = (
+        "пошук поиск suchen search. 195 на 60 на ер17. 225/45 R17. "
+        "Felgen Alufelgen диски. Winter Sommer. "
+        "Lot ID Reifen. verkauft sold продано. "
+        "grau grey сірий. Preis Euro. "
+        "achtzig eighty вісімдесят восемьдесят."
     )
-    text = " ".join(s.text.strip() for s in segments if s.text).strip()
-    logger.info("Whisper lang=%s text=%s", getattr(info, "language", "?"), text)
+    kwargs = {
+        "fp16": False,  # CPU / старі Mac
+        "initial_prompt": prompt,
+        "verbose": False,
+    }
+    if WHISPER_LANGUAGE:
+        kwargs["language"] = WHISPER_LANGUAGE
+    result = model.transcribe(wav, **kwargs)
+    text = (result.get("text") or "").strip()
+    logger.info("Whisper lang=%s text=%s", result.get("language", "?"), text)
     try:
         os.remove(wav)
     except OSError:
@@ -586,7 +585,9 @@ async def handle_voice(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         return
     except ImportError:
         await status.edit_text(
-            "❌ Немає faster-whisper.\n`pip install faster-whisper` у `.venv` і перезапуск."
+            "❌ Немає openai-whisper.\n"
+            "`pip install \"openai-whisper==20231117\" \"torch>=1.13.1,<2.3\"`\n"
+            "у `.venv` і перезапуск."
         )
         return
     except Exception as e:
