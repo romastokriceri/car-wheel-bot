@@ -348,6 +348,7 @@ def back_keyboard() -> InlineKeyboardMarkup:
 def info_menu_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("📊 Зведення складу", callback_data="info_stats")],
+        [InlineKeyboardButton("❄️ Топ список", callback_data="info_top")],
         [InlineKeyboardButton("🚫 Не пройшли через бота", callback_data="info_notbot")],
         [InlineKeyboardButton("📷 Не сфотографовано", callback_data="info_nophoto")],
         [InlineKeyboardButton("◀️ Меню", callback_data="menu_back")],
@@ -641,10 +642,49 @@ async def info_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     if not _is_allowed(update):
         return
 
-    if query.data not in ("info_notbot", "info_nophoto", "info_stats"):
+    if query.data not in ("info_notbot", "info_nophoto", "info_stats", "info_top"):
         return
 
     await query.message.reply_text("⏳ Рахую...")
+
+    if query.data == "info_top":
+        try:
+            from sheets import get_winter_top_by_price
+            winter = get_winter_top_by_price(include_sold=False)
+        except Exception as e:
+            logger.error(f"info_top error: {e}", exc_info=True)
+            await query.message.reply_text(
+                "❌ Помилка читання таблиці.",
+                reply_markup=info_back_keyboard(),
+            )
+            return
+        if not winter:
+            await query.message.reply_text(
+                "❄️ *Топ список*\n\nНемає зимових лотів на складі (без проданих).",
+                parse_mode="Markdown",
+                reply_markup=info_back_keyboard(),
+            )
+            return
+        header = (
+            f"❄️ *Топ список — зима* ({len(winter)} шт.)\n"
+            "_від найвищої Preis до найнижчої, без проданих_"
+        )
+        lines = []
+        for i, lot in enumerate(winter, 1):
+            tid = md_escape(str(lot.get("id") or "?"))
+            marke = md_escape(str(lot.get("marke") or ""))
+            modell = md_escape(str(lot.get("modell") or ""))
+            size = md_escape(str(lot.get("grosse") or ""))
+            preis = md_escape(str(lot.get("preis") or "—"))
+            grey = " _(Сірий)_" if lot.get("status") == "grau" else ""
+            kind = "🔄" if lot.get("kind") == "komplett" else "🏎"
+            lines.append(
+                f"{i}. {kind} *#{tid}* — {marke} {modell}\n"
+                f"   {size} · 💶 *{preis}*{grey}"
+            )
+        await _send_id_list(query.message, header, lines)
+        return
+
     try:
         from sheets import get_inventory_lots
         lots_all = get_inventory_lots(include_sold=True)
@@ -682,6 +722,7 @@ async def info_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
             f"📊 *Зведення складу*\n\n"
             f"Усього лотів: *{stock['total']}*\n"
             f"✅ Доступно: *{stock['lager']}*\n"
+            f"🩶 Сірий: *{stock['grau']}*\n"
             f"💰 Продано: *{stock['verkauft']}*\n"
             f"🏎 Шини: {stock['reifen']} · 🔄 Комплекти: {stock['komplett']} · "
             f"🔩 Диски (окремо): {stock['felgen_only']}\n\n"

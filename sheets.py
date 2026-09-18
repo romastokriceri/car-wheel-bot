@@ -30,6 +30,12 @@ SCOPES = [
     "https://www.googleapis.com/auth/drive",
 ]
 
+
+def format_sheet_date(d: date | None = None) -> str:
+    """Дати в таблиці: DD.MM.YYYY (напр. 01.06.2026), не ISO."""
+    return (d or date.today()).strftime("%d.%m.%Y")
+
+
 # ── Розбиття/збирання grosse ──────────────────────────────────────────────────
 
 def split_grosse(grosse: str) -> tuple[str, str]:
@@ -237,7 +243,7 @@ def add_felgen(
             FCOL_ZOLL:       felgen_data.get("zoll")          or "",
             FCOL_DIA:        felgen_data.get("dia")           or "",
             FCOL_LOECHER:    felgen_data.get("loecher")       or "",
-            FCOL_EINKAUF_DAT: date.today().isoformat(),
+            FCOL_EINKAUF_DAT: format_sheet_date(),
         }
 
         # Повний рядок від колонки A. Пишемо через _append_row_no_autodetect
@@ -282,7 +288,7 @@ def add_tire(vision_data: dict, price: str, set_count: str, tire_id: str | None 
         COL_EINKAUF_PR:   "",
         COL_PREIS:        f"{price},00€" if price else "",
         COL_CLIENT:       "",
-        COL_EINKAUF_DAT:  date.today().isoformat(),
+        COL_EINKAUF_DAT:  format_sheet_date(),
     }
 
     # Повний рядок від колонки A, запис через явний діапазон
@@ -1285,7 +1291,9 @@ def get_inventory_lots(include_sold: bool = True) -> list[dict]:
                 "status_label": status_label_uk(r.get("status", "")),
                 "kind": kind,
                 "marke": r.get("marke"),
+                "modell": r.get("modell"),
                 "grosse": join_grosse(r.get("grosse", ""), r.get("felgentyp", "")),
+                "saison": r.get("saison") or "",
                 "preis": r.get("preis"),
                 "einkaufspreis": r.get("einkaufspreis"),
             })
@@ -1312,7 +1320,9 @@ def get_inventory_lots(include_sold: bool = True) -> list[dict]:
                 "status_label": status_label_uk(r.get("status", "")),
                 "kind": "felgen",
                 "marke": r.get("marke"),
+                "modell": r.get("modell"),
                 "grosse": r.get("grosse"),
+                "saison": "",
                 "preis": r.get("preis"),
                 "einkaufspreis": r.get("einkaufspreis"),
             })
@@ -1320,6 +1330,53 @@ def get_inventory_lots(include_sold: bool = True) -> list[dict]:
         logger.error(f"get_inventory_lots (Диски): {e}")
 
     return lots
+
+
+def _parse_preis_num(raw) -> float:
+    """'250,00€' / '250' / 250 → float; порожнє → 0."""
+    if raw is None:
+        return 0.0
+    if isinstance(raw, (int, float)):
+        return float(raw)
+    s = str(raw).strip().replace("€", "").replace(" ", "").replace(",", ".")
+    s = re.sub(r"[^\d.]", "", s)
+    if not s:
+        return 0.0
+    try:
+        return float(s)
+    except ValueError:
+        return 0.0
+
+
+def _is_winter_saison(raw: str) -> bool:
+    s = str(raw or "").strip().lower()
+    if not s:
+        return False
+    if s in ("winter", "зима", "зимові", "зимовые", "зимние", "зимовий", "зимний"):
+        return True
+    if "winter" in s or "зима" in s or "зимов" in s or "зимн" in s:
+        return True
+    return False
+
+
+def get_winter_top_by_price(include_sold: bool = False) -> list[dict]:
+    """
+    Зимові лоти (шини/комплекти) від найвищої Preis до найнижчої.
+    За замовчуванням без проданих. Диски-only пропускаємо (немає сезону).
+    """
+    out: list[dict] = []
+    for lot in get_inventory_lots(include_sold=include_sold):
+        if lot.get("kind") == "felgen":
+            continue
+        if not _is_winter_saison(lot.get("saison", "")):
+            continue
+        if not include_sold and lot.get("status") == "verkauft":
+            continue
+        item = dict(lot)
+        item["preis_num"] = _parse_preis_num(lot.get("preis"))
+        out.append(item)
+    out.sort(key=lambda x: (-x["preis_num"], x.get("id") or ""))
+    return out
 
 
 def get_stock_stats() -> dict:
