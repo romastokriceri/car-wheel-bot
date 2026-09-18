@@ -95,18 +95,44 @@ def _get_sheet() -> gspread.Worksheet:
 def _safe_get_all_rows(sheet: gspread.Worksheet) -> list[dict]:
     """
     Безпечна заміна get_all_records() — не падає на дублікатах заголовків.
-    Знаходить перший непорожній рядок як заголовок.
-    Повертає сирі dict з ключами = заголовки таблиці.
+    Шукає рядок заголовків з колонкою ID (або Status), не перший «титульний».
     """
     all_values = sheet.get_all_values()
     if not all_values:
         return []
-    header_idx = next(
-        (i for i, row in enumerate(all_values) if any(v.strip() for v in row)),
-        None,
-    )
+
+    def _score_header(row: list) -> int:
+        cells = [str(c).strip().lower() for c in row if str(c).strip()]
+        if not cells:
+            return -1
+        score = 0
+        joined = " ".join(cells)
+        if "id" in cells:
+            score += 5
+        if "status" in cells or "статус" in cells:
+            score += 3
+        if "marke" in cells or "марка" in cells or "reifen" in cells:
+            score += 2
+        if "größe" in joined or "grosse" in joined or "preis" in joined:
+            score += 1
+        return score
+
+    header_idx = None
+    best = -1
+    # шукаємо в перших 5 рядках
+    for i, row in enumerate(all_values[:5]):
+        sc = _score_header(row)
+        if sc > best:
+            best = sc
+            header_idx = i
+    if header_idx is None or best < 0:
+        header_idx = next(
+            (i for i, row in enumerate(all_values) if any(str(v).strip() for v in row)),
+            None,
+        )
     if header_idx is None:
         return []
+
     raw_headers = all_values[header_idx]
     seen: dict[str, int] = {}
     headers: list[str] = []
@@ -122,7 +148,7 @@ def _safe_get_all_rows(sheet: gspread.Worksheet) -> list[dict]:
     for raw_row in all_values[header_idx + 1:]:
         padded = raw_row + [""] * (len(headers) - len(raw_row))
         row_dict = {headers[i]: padded[i] for i in range(len(headers))}
-        if any(v.strip() for v in row_dict.values()):
+        if any(str(v).strip() for v in row_dict.values()):
             rows.append(row_dict)
     return rows
 
@@ -153,11 +179,11 @@ def _normalize_row(row: dict) -> dict:
         "grosse":        raw_size,
         "felgentyp":     raw_felgtyp,
         "dot":           pick("DOT", "Dot"),
-        "saison":        pick("Saison", "Сезон"),
+        "saison":        pick("Saison", "Сезон", "Season"),
         "set":           pick("Set", "Кількість", "Menge"),
         "profil_mm":     pick("Profil", "Ø mm", "Durchschnitt", "Профіль"),
         "felgen":        pick("Felgen"),
-        "comment":       pick("Kommentar", "Zustand", "Коментар", "Comment"),
+        "comment":       pick("Kommentar", "Zustand", "Коментар", "Comment", "Coment"),
         "einkaufspreis": pick("Einkaufspreis", "Закупка"),
         "preis":         pick("Preis", "Ціна", "Price"),
         "client":        pick("Client", "Клієнт"),
@@ -760,7 +786,8 @@ def _normalize_felgen_row(row: dict) -> dict:
     return {
         "id":            pick("ID"),
         "status":        pick("Status", "Статус"),
-        "marke":         pick("Marke", "Марка"),
+        # у листі «Диски» марка часто в колонці Reifen
+        "marke":         pick("Reifen", "Marke", "Марка"),
         "modell":        pick("Modell", "Модель"),
         "grosse":        pick("Größe", "Grosse", "Breite"),
         "pcd":           pick("PCD"),
@@ -772,7 +799,7 @@ def _normalize_felgen_row(row: dict) -> dict:
         "einkaufspreis": pick("Einkaufspreis", "Закупка"),
         "preis":         pick("Verkaufspreis", "Preis", "Ціна"),
         "item_type":     "felgen",
-        "saison":        "",   # дисків сезону нема — для сумісності з ботом
+        "saison":        "",
     }
 
 
@@ -1263,40 +1290,46 @@ def set_photo_folder(item_id: str, folder: str) -> bool:
     return wrote
 
 
+def _normalize_id(raw) -> str:
+    rid = str(raw or "").strip()
+    if not rid:
+        return ""
+    return rid.zfill(4) if rid.isdigit() else rid
+
+
+def _looks_like_tire(r: dict) -> bool:
+    """Чи рядок Tires схожий на шину (а не порожній/помилковий дубль диска)."""
+    g = str(r.get("grosse") or "")
+    if re.search(r"\d{3}\s*/\s*\d{2}", g):
+        return True
+    ft = str(r.get("felgentyp") or "")
+    if re.search(r"R\s*\d{2}", ft, re.IGNORECASE):
+        return True
+    if str(r.get("saison") or "").strip():
+        return True
+    if str(r.get("dot") or "").strip():
+        return True
+    return False
+
+
 def get_inventory_lots(include_sold: bool = True) -> list[dict]:
     """
-    Усі лоти складу: кожен рядок Tires + диски з «Диски», чий ID НЕмає в Tires.
-    status — канон (lager/grau/verkauft/other), status_label — «Доступно»/«Сірий»/…
+    Усі лоти: Tires + Диски.
+    kind:
+      - reifen   — лише в Tires (і схоже на шину)
+      - komplett — є і в Tires (шина), і в Диски
+      - felgen   — лише в Диски, АБО в Диски + «порожній» дубль в Tires
     """
-    lots: list[dict] = []
-    seen: set[str] = set()
+    tires_by_id: dict[str, dict] = {}
+    felgen_by_id: dict[str, dict] = {}
 
     try:
         for raw in _safe_get_all_rows(_get_sheet()):
             r = _normalize_row(raw)
-            rid_raw = str(r.get("id") or "").strip()
-            if not rid_raw:
+            rid = _normalize_id(r.get("id"))
+            if not rid:
                 continue
-            rid = rid_raw.zfill(4) if rid_raw.isdigit() else rid_raw
-            if rid in seen:
-                continue
-            seen.add(rid)
-            st = canon_status(r.get("status", ""))
-            if not include_sold and st == "verkauft":
-                continue
-            kind = "komplett" if r.get("felgen") else "reifen"
-            lots.append({
-                "id": rid,
-                "status": st,
-                "status_label": status_label_uk(r.get("status", "")),
-                "kind": kind,
-                "marke": r.get("marke"),
-                "modell": r.get("modell"),
-                "grosse": join_grosse(r.get("grosse", ""), r.get("felgentyp", "")),
-                "saison": r.get("saison") or "",
-                "preis": r.get("preis"),
-                "einkaufspreis": r.get("einkaufspreis"),
-            })
+            tires_by_id[rid] = r
     except Exception as e:
         logger.error(f"get_inventory_lots (Tires): {e}")
 
@@ -1304,30 +1337,72 @@ def get_inventory_lots(include_sold: bool = True) -> list[dict]:
         felgen_sheet = _get_client().open_by_key(GOOGLE_SHEETS_ID).worksheet(FELGEN_SHEET_NAME)
         for raw in _safe_get_all_rows(felgen_sheet):
             r = _normalize_felgen_row(raw)
-            rid_raw = str(r.get("id") or "").strip()
-            if not rid_raw:
+            rid = _normalize_id(r.get("id"))
+            if not rid:
                 continue
-            rid = rid_raw.zfill(4) if rid_raw.isdigit() else rid_raw
-            if rid in seen:
-                continue
-            seen.add(rid)
-            st = canon_status(r.get("status", ""))
-            if not include_sold and st == "verkauft":
-                continue
-            lots.append({
-                "id": rid,
-                "status": st,
-                "status_label": status_label_uk(r.get("status", "")),
-                "kind": "felgen",
-                "marke": r.get("marke"),
-                "modell": r.get("modell"),
-                "grosse": r.get("grosse"),
-                "saison": "",
-                "preis": r.get("preis"),
-                "einkaufspreis": r.get("einkaufspreis"),
-            })
+            felgen_by_id[rid] = r
     except Exception as e:
         logger.error(f"get_inventory_lots (Диски): {e}")
+
+    lots: list[dict] = []
+    for rid in sorted(set(tires_by_id) | set(felgen_by_id)):
+        t = tires_by_id.get(rid)
+        f = felgen_by_id.get(rid)
+        tire_ok = bool(t) and _looks_like_tire(t)
+
+        if f and not tire_ok:
+            # чистий диск (навіть якщо в Tires випадково є рядок без розміру/сезону)
+            src = f
+            kind = "felgen"
+            st_raw = f.get("status", "")
+        elif t and f and tire_ok:
+            src = t
+            kind = "komplett"
+            st_raw = t.get("status") or f.get("status") or ""
+            # ціна: з шини, інакше з диска
+            if not str(t.get("preis") or "").strip() and f.get("preis"):
+                src = dict(t)
+                src["preis"] = f.get("preis")
+        elif t:
+            src = t
+            # колонка Felgen заповнена → комплект навіть без рядка в «Диски»
+            kind = "komplett" if t.get("felgen") else "reifen"
+            st_raw = t.get("status", "")
+        else:
+            continue
+
+        st = canon_status(st_raw)
+        if not include_sold and st == "verkauft":
+            continue
+
+        if kind == "felgen":
+            grosse = src.get("grosse") or ""
+            saison = ""
+            marke = src.get("marke")
+            modell = src.get("modell")
+        else:
+            grosse = join_grosse(src.get("grosse", ""), src.get("felgentyp", ""))
+            saison = src.get("saison") or ""
+            marke = src.get("marke")
+            modell = src.get("modell")
+            if kind == "komplett" and f:
+                if not marke:
+                    marke = f.get("marke")
+                if not modell:
+                    modell = f.get("modell")
+
+        lots.append({
+            "id": rid,
+            "status": st,
+            "status_label": status_label_uk(st_raw),
+            "kind": kind,
+            "marke": marke,
+            "modell": modell,
+            "grosse": grosse,
+            "saison": saison,
+            "preis": src.get("preis") or (f.get("preis") if f else ""),
+            "einkaufspreis": src.get("einkaufspreis") or (f.get("einkaufspreis") if f else ""),
+        })
 
     return lots
 
@@ -1348,13 +1423,18 @@ def _parse_preis_num(raw) -> float:
         return 0.0
 
 
-def _is_winter_saison(raw: str) -> bool:
-    s = str(raw or "").strip().lower()
-    if not s:
+def _is_winter_saison(raw: str, marke: str = "", modell: str = "") -> bool:
+    blob = " ".join([str(raw or ""), str(marke or ""), str(modell or "")]).strip().lower()
+    if not blob:
         return False
-    if s in ("winter", "зима", "зимові", "зимовые", "зимние", "зимовий", "зимний"):
-        return True
-    if "winter" in s or "зима" in s or "зимов" in s or "зимн" in s:
+    # aliases з пошуку
+    for token in re.split(r"[\s,/|_-]+", blob):
+        if _SAISON_ALIASES.get(token) == "winter":
+            return True
+    if any(k in blob for k in (
+        "winter", "зима", "зимов", "зимн", "winterreifen", "wintercontact",
+        "winterreifen", "м+s", "m+s", "m&s",
+    )):
         return True
     return False
 
@@ -1362,13 +1442,13 @@ def _is_winter_saison(raw: str) -> bool:
 def get_winter_top_by_price(include_sold: bool = False) -> list[dict]:
     """
     Зимові лоти (шини/комплекти) від найвищої Preis до найнижчої.
-    За замовчуванням без проданих. Диски-only пропускаємо (немає сезону).
+    Без проданих за замовчуванням. Чисті диски пропускаємо.
     """
     out: list[dict] = []
     for lot in get_inventory_lots(include_sold=include_sold):
         if lot.get("kind") == "felgen":
             continue
-        if not _is_winter_saison(lot.get("saison", "")):
+        if not _is_winter_saison(lot.get("saison", ""), lot.get("marke", ""), lot.get("modell", "")):
             continue
         if not include_sold and lot.get("status") == "verkauft":
             continue
@@ -1376,6 +1456,7 @@ def get_winter_top_by_price(include_sold: bool = False) -> list[dict]:
         item["preis_num"] = _parse_preis_num(lot.get("preis"))
         out.append(item)
     out.sort(key=lambda x: (-x["preis_num"], x.get("id") or ""))
+    logger.info("get_winter_top_by_price → %s шт.", len(out))
     return out
 
 

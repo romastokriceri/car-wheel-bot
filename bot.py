@@ -604,13 +604,16 @@ async def menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
 
 # ── Інфо: діагностика (не пройшли через бота / не сфотографовано) ────────────
 
-async def _send_id_list(msg, header: str, lines: list[str]) -> None:
+async def _send_id_list(msg, header: str, lines: list[str], *, markdown: bool = True) -> None:
     """Надсилає список рядків (ID ± мітки), дробить за лімітом Telegram."""
+    kw = {"reply_markup": info_back_keyboard()}
+    if markdown:
+        kw["parse_mode"] = "Markdown"
+
     if not lines:
         await msg.reply_text(
-            f"{header}\n\n_(усі ОК ✅)_",
-            parse_mode="Markdown",
-            reply_markup=info_back_keyboard(),
+            f"{header}\n\n(усі ОК)" if not markdown else f"{header}\n\n_(усі ОК ✅)_",
+            **kw,
         )
         return
 
@@ -629,11 +632,12 @@ async def _send_id_list(msg, header: str, lines: list[str]) -> None:
 
     for i, chunk in enumerate(chunks):
         is_last = i == len(chunks) - 1
-        await msg.reply_text(
-            chunk,
-            parse_mode="Markdown",
-            reply_markup=info_back_keyboard() if is_last else None,
-        )
+        send_kw = {}
+        if markdown:
+            send_kw["parse_mode"] = "Markdown"
+        if is_last:
+            send_kw["reply_markup"] = info_back_keyboard()
+        await msg.reply_text(chunk, **send_kw)
 
 
 async def info_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
@@ -659,30 +663,46 @@ async def info_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
             )
             return
         if not winter:
+            # діагностика: скільки взагалі живих шин без фільтра сезону
+            try:
+                from sheets import get_inventory_lots
+                live = [
+                    L for L in get_inventory_lots(include_sold=False)
+                    if L.get("kind") != "felgen"
+                ]
+                seasons = {}
+                for L in live:
+                    key = (L.get("saison") or "—").strip() or "—"
+                    seasons[key] = seasons.get(key, 0) + 1
+                top_s = ", ".join(f"{k}: {v}" for k, v in sorted(seasons.items(), key=lambda x: -x[1])[:8])
+                hint = f"\n\n_На складі шин/комплектів: {len(live)}. Saison у табл.: {top_s}_"
+            except Exception:
+                hint = ""
             await query.message.reply_text(
-                "❄️ *Топ список*\n\nНемає зимових лотів на складі (без проданих).",
+                "❄️ *Топ список*\n\nНемає зимових лотів (Winter / зима) серед непроданих."
+                + hint,
                 parse_mode="Markdown",
                 reply_markup=info_back_keyboard(),
             )
             return
         header = (
-            f"❄️ *Топ список — зима* ({len(winter)} шт.)\n"
-            "_від найвищої Preis до найнижчої, без проданих_"
+            f"❄️ Топ список — зима ({len(winter)} шт.)\n"
+            "від найвищої Preis до найнижчої, без проданих"
         )
         lines = []
         for i, lot in enumerate(winter, 1):
-            tid = md_escape(str(lot.get("id") or "?"))
-            marke = md_escape(str(lot.get("marke") or ""))
-            modell = md_escape(str(lot.get("modell") or ""))
-            size = md_escape(str(lot.get("grosse") or ""))
-            preis = md_escape(str(lot.get("preis") or "—"))
-            grey = " _(Сірий)_" if lot.get("status") == "grau" else ""
+            tid = str(lot.get("id") or "?")
+            marke = str(lot.get("marke") or "")
+            modell = str(lot.get("modell") or "")
+            size = str(lot.get("grosse") or "")
+            preis = str(lot.get("preis") or "—")
+            grey = " (Сірий)" if lot.get("status") == "grau" else ""
             kind = "🔄" if lot.get("kind") == "komplett" else "🏎"
             lines.append(
-                f"{i}. {kind} *#{tid}* — {marke} {modell}\n"
-                f"   {size} · 💶 *{preis}*{grey}"
+                f"{i}. {kind} #{tid} — {marke} {modell}\n"
+                f"   {size} · {preis}{grey}"
             )
-        await _send_id_list(query.message, header, lines)
+        await _send_id_list(query.message, header, lines, markdown=False)
         return
 
     try:
