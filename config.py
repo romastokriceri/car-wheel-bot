@@ -2,19 +2,21 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
-# Шукаємо .env у cwd, батьківській теці, і поруч з config.py (app/ або корінь)
+# .env може лежати в app/ або на рівень вище (поруч із .venv)
 _CONFIG_DIR = Path(__file__).resolve().parent
-for _env_path in (
-    Path.cwd() / ".env",
+_env_candidates = [
+    _CONFIG_DIR.parent / ".env",  # ~/.../carwheel-bot/.env
+    _CONFIG_DIR / ".env",         # ~/.../carwheel-bot/app/.env
     Path.cwd().parent / ".env",
-    _CONFIG_DIR / ".env",
-    _CONFIG_DIR.parent / ".env",
-):
+    Path.cwd() / ".env",
+]
+_loaded = False
+for _env_path in _env_candidates:
     if _env_path.is_file():
-        load_dotenv(_env_path)
-        break
-else:
-    load_dotenv()  # fallback: стандартний пошук python-dotenv
+        load_dotenv(_env_path, override=False)
+        _loaded = True
+if not _loaded:
+    load_dotenv()
 
 # ── Vercel wheel-ads ──────────────────────────────────────────────────────────
 SITE_URL = os.environ.get("SITE_URL", "https://wheel-ads.vercel.app").strip()
