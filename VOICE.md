@@ -59,20 +59,36 @@ Whisper: `WHISPER_LANGUAGE` порожньо = авто (uk/ru/de/en).
 
 ## Програми
 
-macOS 12 + Python 3.9 (без faster-whisper / ctranslate2):
+macOS 12 + Python 3.9 — **не** став `faster-whisper`.  
+Помилка `No module named 'pkg_resources'` лікується так:
 
 ```bash
-brew install ffmpeg
-python3 -m pip install --upgrade "pip<25" setuptools wheel
+cd ~/Desktop/carwheel-bot/app   # або де bot.py
+source ../.venv/bin/activate    # або .venv у app
+
+pip install "setuptools>=65,<71" wheel
 pip install "torch>=1.13.1,<2.3"
-pip install "openai-whisper==20231117"
-# або все з requirements:
-pip install -r requirements.txt
+pip install --no-build-isolation "openai-whisper==20240930"
 ```
 
-У `.env`: `WHISPER_MODEL=small` (або `base` — легше на старому Mac), `WHISPER_DEVICE=cpu`.
+Перевірка:
 
-Перший ГС скачає модель (~500 MB для small).
+```bash
+python -c "import whisper; print(whisper.__version__)"
+```
+
+У `.env` (поруч з `bot.py` або в батьківській теці):
+
+```
+WHISPER_MODEL=base
+WHISPER_DEVICE=cpu
+ALLOWED_USER_IDS=твій_telegram_id
+```
+
+Шаблон: `.env.example` → скопіюй у `.env` і заповни ключі.  
+Перший ГС скачає модель (`base` легша за `small` на старому Mac).
+
+`ffmpeg`: `brew install ffmpeg`
 
 ## Запис у таблицю (лише після «Записати»)
 

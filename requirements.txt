@@ -10,6 +10,8 @@ rapidfuzz>=3.0
 httpx>=0.27
 google-generativeai>=0.8
 anthropic>=0.40
-# Voice: openai-whisper (Mac OS 12 / Python 3.9). НЕ faster-whisper — той тягне ctranslate2.
-openai-whisper==20231117
+# Voice (macOS 12 / Python 3.9): спочатку setuptools, потім whisper з --no-build-isolation
+setuptools>=65,<71
+wheel
+openai-whisper==20240930
 torch>=1.13.1,<2.3

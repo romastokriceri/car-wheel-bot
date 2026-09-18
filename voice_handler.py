@@ -586,8 +586,9 @@ async def handle_voice(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     except ImportError:
         await status.edit_text(
             "❌ Немає openai-whisper.\n"
-            "`pip install \"openai-whisper==20231117\" \"torch>=1.13.1,<2.3\"`\n"
-            "у `.venv` і перезапуск."
+            "На Mac:\n"
+            "`pip install \"setuptools>=65,<71\" wheel`\n"
+            "`pip install --no-build-isolation \"openai-whisper==20240930\"`"
         )
         return
     except Exception as e:
