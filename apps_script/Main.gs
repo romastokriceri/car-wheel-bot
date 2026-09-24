@@ -84,7 +84,7 @@ function onEdit(e) {
 
 /** Оновлює Einkaufspreis і Preis у ВСІХ рядках Диски з тим самим ID — викликається при правці однієї шини. */
 function syncDiskPricesFromTires(tId, newEinkaufPrice, newVerkaufPrice) {
- var idNorm = String(tId || "").trim().toLowerCase();
+ var idNorm = idKey(tId);
  if (!idNorm) return;
 
  var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -93,7 +93,7 @@ function syncDiskPricesFromTires(tId, newEinkaufPrice, newVerkaufPrice) {
 
  var data = disksSheet.getRange(3, 1, disksSheet.getLastRow() - 2, disksSheet.getLastColumn()).getValues();
  for (var i = 0; i < data.length; i++) {
-   var dId = String(data[i][D_ID] || "").trim().toLowerCase();
+   var dId = idKey(data[i][D_ID]);
    if (dId === idNorm) {
      var rowNum = i + 3;
      if (newEinkaufPrice !== "" && newEinkaufPrice !== undefined && newEinkaufPrice !== null) {
@@ -125,7 +125,7 @@ function syncAllDiskPricesFromTires() {
  var tMap = {};
  var tData = tiresSheet.getRange(3, 1, tiresSheet.getLastRow() - 2, tiresSheet.getLastColumn()).getValues();
  tData.forEach(function(row) {
-   var id = String(row[T_ID] || "").trim().toLowerCase();
+   var id = idKey(row[T_ID]);
    if (id) {
      tMap[id] = { einkauf: row[T_EINKAUF], verkauf: row[T_VERKAUF] };
    }
@@ -135,7 +135,7 @@ function syncAllDiskPricesFromTires() {
  var updatedEinkauf = 0, updatedVerkauf = 0;
 
  for (var i = 0; i < dData.length; i++) {
-   var dId = String(dData[i][D_ID] || "").trim().toLowerCase();
+   var dId = idKey(dData[i][D_ID]);
    if (!dId || !tMap.hasOwnProperty(dId)) continue;
 
    var rowNum = i + 3;
@@ -164,12 +164,12 @@ function syncSingleDiskRowWithTires(disksSheet, row) {
  var tiresSheet = ss.getSheetByName(SOURCE);
  if (!tiresSheet) return;
 
- var dId = String(disksSheet.getRange(row, D_ID + 1).getValue() || "").trim().toLowerCase();
+ var dId = idKey(disksSheet.getRange(row, D_ID + 1).getValue());
  if (!dId) return;
 
  var tiresData = tiresSheet.getDataRange().getValues();
  for (var i = 1; i < tiresData.length; i++) {
-   var tId = String(tiresData[i][T_ID] || "").trim().toLowerCase();
+   var tId = idKey(tiresData[i][T_ID]);
    if (tId === dId) {
      var tDate    = tiresData[i][T_DATUM_VERK];
      var tEinkauf = tiresData[i][T_EINKAUF];
@@ -183,6 +183,113 @@ function syncSingleDiskRowWithTires(disksSheet, row) {
      break;
    }
  }
+}
+
+
+/**
+ * Масова синхронізація комплектів: статуси Tires ↔ Диски за спільним ID,
+ * нормалізація ID до 4 цифр, порожній статус диска ← з шини (і навпаки),
+ * чистка застарілих tires_/felgen_ шляхів у Notiz.
+ * Пріоритет статусу: Продано > Сірий > В очікуванні > Доступно; непорожній б'є порожній.
+ */
+function syncKomplettStatuses() {
+ var ss = SpreadsheetApp.getActiveSpreadsheet();
+ var tiresSheet = ss.getSheetByName(SOURCE);
+ var disksSheet = ss.getSheetByName(SOURCE_DISKS);
+ if (!tiresSheet || !disksSheet) {
+   SpreadsheetApp.getUi().alert("❌ Лист Tires або Диски не знайдено.");
+   return;
+ }
+ if (tiresSheet.getLastRow() < 3 || disksSheet.getLastRow() < 3) {
+   SpreadsheetApp.getUi().alert("ℹ️ Немає даних.");
+   return;
+ }
+
+ function rank(raw) {
+   var c = canonStatus(raw);
+   // порожній у таблиці — окремий ранг (нижчий за lager)
+   if (!String(raw || "").trim()) return 0;
+   if (c === "verkauft") return 40;
+   if (c === "grau") return 30;
+   if (c === "pending") return 20;
+   if (c === "lager") return 10;
+   return 5;
+ }
+
+ function pickStatus(a, b) {
+   if (rank(a) >= rank(b)) return statusLabelUk(a || b || "lager");
+   return statusLabelUk(b || a || "lager");
+ }
+
+ // Tires: idKey → { row, status, rawId }
+ var tMap = {};
+ var tLast = tiresSheet.getLastRow();
+ var tIds = tiresSheet.getRange(3, T_ID + 1, tLast - 2, 1).getValues();
+ var tSts = tiresSheet.getRange(3, T_STATUS + 1, tLast - 2, 1).getValues();
+ for (var i = 0; i < tIds.length; i++) {
+   var raw = String(tIds[i][0] || "").trim();
+   var key = idKey(raw);
+   if (!key) continue;
+   tMap[key] = { row: i + 3, status: String(tSts[i][0] || "").trim(), rawId: raw };
+   if (/^\d+$/.test(raw) && raw !== padId4(raw)) {
+     tiresSheet.getRange(i + 3, T_ID + 1).setValue(padId4(raw));
+   }
+ }
+
+ var dLast = disksSheet.getLastRow();
+ var dIds = disksSheet.getRange(3, D_ID + 1, dLast - 2, 1).getValues();
+ var dSts = disksSheet.getRange(3, D_STATUS + 1, dLast - 2, 1).getValues();
+ var dNotiz = disksSheet.getRange(3, D_PHOTO + 1, dLast - 2, 1).getValues();
+
+ var synced = 0, padded = 0, filledEmpty = 0, clearedNotiz = 0, twins = 0;
+
+ for (var j = 0; j < dIds.length; j++) {
+   var dRaw = String(dIds[j][0] || "").trim();
+   var dKey = idKey(dRaw);
+   if (!dKey) continue;
+   var dRow = j + 3;
+   var dStatus = String(dSts[j][0] || "").trim();
+
+   if (/^\d+$/.test(dRaw) && dRaw !== padId4(dRaw)) {
+     disksSheet.getRange(dRow, D_ID + 1).setValue(padId4(dRaw));
+     padded++;
+   }
+
+   var note = String(dNotiz[j][0] || "").trim();
+   if (/^(tires|felgen)\/\d+\/?$/i.test(note) || note === "F") {
+     disksSheet.getRange(dRow, D_PHOTO + 1).setValue("");
+     clearedNotiz++;
+   }
+
+   var twin = tMap[dKey];
+   if (!twin) continue;
+   twins++;
+
+   var winner = pickStatus(twin.status, dStatus);
+   // якщо відрізняються — ставимо winner в обидва
+   if (statusLabelUk(twin.status) !== winner || statusLabelUk(dStatus) !== winner || !dStatus || !twin.status) {
+     if (String(tiresSheet.getRange(twin.row, T_STATUS + 1).getValue()) !== winner) {
+       tiresSheet.getRange(twin.row, T_STATUS + 1).setValue(winner);
+       try { colorSourceStatusRow_(tiresSheet, twin.row, winner); } catch (e1) {}
+       synced++;
+     }
+     if (String(disksSheet.getRange(dRow, D_STATUS + 1).getValue()) !== winner) {
+       disksSheet.getRange(dRow, D_STATUS + 1).setValue(winner);
+       try { colorSourceStatusRow_(disksSheet, dRow, winner); } catch (e2) {}
+       if (!dStatus) filledEmpty++;
+       else synced++;
+     }
+   }
+ }
+
+ SpreadsheetApp.getUi().alert(
+   "✅ Комплекти синхронізовано\n\n" +
+   "Спільних ID (Tires∩Диски): " + twins + "\n" +
+   "Оновлено статусів: " + synced + "\n" +
+   "Заповнено порожніх статусів дисків: " + filledEmpty + "\n" +
+   "ID диска → 4 цифри: " + padded + "\n" +
+   "Очищено Notiz (tires/felgen/F): " + clearedNotiz
+ );
 }
 
 
@@ -217,7 +324,7 @@ function archiveSold() {
    var tiresRowsToDelete = [];
 
    for (var i = 1; i < tiresData.length; i++) {
-     var tId = String(tiresData[i][T_ID] || "").trim().toLowerCase();
+     var tId = idKey(tiresData[i][T_ID]);
      if (tId) {
        tiresPriceMap[tId] = {
          einkauf: parsePrice(tiresData[i][T_EINKAUF]),
@@ -269,7 +376,7 @@ function archiveSold() {
    for (var d = disksData.length - 1; d >= 1; d--) {
      var dRow = disksData[d];
      var dId  = String(dRow[D_ID] || "").trim();
-     var dIdLower = dId.toLowerCase();
+     var dIdKey = idKey(dId);
 
      var isDiskSold = isSoldStatus(dRow[D_STATUS]);
 
@@ -287,10 +394,10 @@ function archiveSold() {
        var finalPreis   = diskSalePrice;
        var finalDate    = dRow[D_VERKAUF_DAT];
 
-       if (dIdLower && tiresPriceMap[dIdLower]) {
-         finalEinkauf = tiresPriceMap[dIdLower].einkauf;
-         finalPreis   = tiresPriceMap[dIdLower].verkauf;
-         if (!finalDate && tiresPriceMap[dIdLower].date) finalDate = tiresPriceMap[dIdLower].date;
+       if (dIdKey && tiresPriceMap[dIdKey]) {
+         finalEinkauf = tiresPriceMap[dIdKey].einkauf;
+         finalPreis   = tiresPriceMap[dIdKey].verkauf;
+         if (!finalDate && tiresPriceMap[dIdKey].date) finalDate = tiresPriceMap[dIdKey].date;
        }
        if (!finalDate) finalDate = new Date();
 
@@ -347,6 +454,7 @@ function onOpen() {
    .addItem("📦 Архівувати продані (шини + диски)", "archiveSoldAll")
    .addItem("📊 Оновити Dashboard", "updateDashboard")
    .addItem("💶 Синхронізувати ціни (Tires → Диски)", "syncAllDiskPricesFromTires")
+   .addItem("🔗 Синхронізувати статуси комплектів", "syncKomplettStatuses")
    .addItem("📒 Створити аркуш Бухгалтерія", "ensureAccountingSheet")
    .addItem("🔴 Червоний Preis якщо вище ринку", "preisMarktHighlight")
    .addItem("📐 Заповнити Markt_* (формула, без AI)", "marktBandsAuffuellenFormula")

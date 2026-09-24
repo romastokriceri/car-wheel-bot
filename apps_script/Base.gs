@@ -39,7 +39,7 @@ function tireRowToUnified(row) {
 // ── ДИСКИ → рядок Зведеної Бази ─────────────────────────────────────────────
 // ✅ ПЕРЕРОБЛЕНО: реальна структура — Status окрема колонка B, далі
 // ID, Reifen, Modell, Set, Einkauf, Preis, Größe, PCD, ET, Zoll, DIA, Löcher,
-// Einkaufsdatum, Client, Verkaufsdatum, Photo_Folder.
+// Einkaufsdatum, Client, Verkaufsdatum, Notiz.
 // Жодного "вгадування" статусу по тексту ID більше не потрібно.
 function diskRowToUnified(row) {
  var status = statusLabelUk(row[D_STATUS]);

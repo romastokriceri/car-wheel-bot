@@ -88,12 +88,18 @@ COL_PREIS        = 17  # Q  — Preis
 COL_CLIENT       = 18  # R  — Client
 COL_VERKAUF_DAT  = 19  # S  — Verkaufsdatum
 COL_EINKAUF_DAT  = 20  # T  — Einkaufsdatum
-COL_PHOTO        = 21  # U  — Photo_Folder
+COL_PHOTO        = 21  # U  — Notiz (колишній Photo_Folder; шлях більше не пишемо)
 # Ринковий діапазон (AI на «Вірно» або легкий парсер у фоні). Заголовки за іменем.
 COL_MARKT_MIN    = 22  # V  — Markt_min
 COL_MARKT_ZIEL   = 23  # W  — Markt_ziel
 COL_MARKT_MAX    = 24  # X  — Markt_max
 COL_MARKT_SRC    = 25  # Y  — Markt_src (gemini / formula / hybrid)
+
+# Tires / Диски: рядок 1 — службовий (НЕ чіпати), рядок 2 — заголовки, дані з 3-го.
+# Раніше append міг записати лот у рядок 1, якщо get_all_values() повертав [].
+SHEET_GUARD_ROW      = 1  # ніколи не писати лоти / статуси сюди
+SHEET_HEADER_ROW     = 2
+SHEET_FIRST_DATA_ROW = 3
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Аркуш «Photos»
@@ -109,6 +115,9 @@ PCOL_UPLOADED_AT   = 6   # F
 PCOL_USED_IN_POST  = 7   # G
 PCOL_INDEX         = 8   # H
 PCOL_KA_READY      = 9   # I  — JPEG 1600×1200 4:3 для Kleinanzeigen
+
+# Photos: рядок 1 не чіпати; заголовок зазвичай 2; дані з 3
+PHOTOS_FIRST_DATA_ROW_MIN = 3
 
 ACCOUNTING_SHEET_NAME = os.environ.get("ACCOUNTING_SHEET_NAME", "Бухгалтерія")
 
@@ -141,8 +150,7 @@ FCOL_LOECHER       = 14  # N  — Löcher
 FCOL_EINKAUF_DAT   = 15  # O  — Einkaufsdatum
 FCOL_CLIENT        = 16  # P  — Client
 FCOL_VERKAUF_DAT   = 17  # Q  — Verkaufsdatum
-FCOL_PHOTO_FOLDER  = 18  # R  — Photo_Folder
+FCOL_PHOTO_FOLDER  = 18  # R  — Notiz (колишній Photo_Folder; шлях більше не пишемо)
 
-# Окремої колонки під коментар у листі "Диски" немає (на відміну від Tires).
-# FCOL_KOMMENTAR навмисно прибрано — раніше він помилково вказував на M (DIA)
-# і затирав реальні дані диска при кожному додаванні через бота.
+# Окремої колонки Coment у листі "Диски" немає (на відміну від Tires).
+# R використовуємо як вільне поле Notiz. FCOL_KOMMENTAR навмисно не мапимо на DIA.

@@ -1,5 +1,10 @@
 // =============================================================================
 //  Sync photos from cloudinary.gs — аркуш Photos з Cloudinary
+//
+//  Примітка: бот при натисканні «ℹ️ Склад / фото» робить той самий синк
+//  через Python (photos_sheet.sync_photos_from_cloudinary). Цей скрипт —
+//  ручний запуск з редактора Apps Script, якщо треба без бота.
+//  Used_In_Post зберігається за Cloudinary_ID (раніше завжди скидався в FALSE).
 // =============================================================================
 
 function syncPhotosFromCloudinary() {
@@ -19,8 +24,10 @@ function syncPhotosFromCloudinary() {
  var resources = fetchAllCloudinaryResources_(cloudName, apiKey, apiSecret);
  Logger.log("Знайдено " + resources.length + " файлів у Cloudinary.");
 
+ var usedMap = readUsedInPostMap_();
+
  var rows = resources
-   .map(parseResource_)
+   .map(function(r) { return parseResource_(r, usedMap); })
    .filter(Boolean)
    .sort(sortRows_);
 
@@ -67,9 +74,36 @@ function fetchAllCloudinaryResources_(cloudName, apiKey, apiSecret) {
  return allResources;
 }
 
+/** Мапа Cloudinary_ID → Used_In_Post зі старого аркуша (щоб не затерти TRUE). */
+function readUsedInPostMap_() {
+ var ss    = SpreadsheetApp.getActiveSpreadsheet();
+ var sheet = ss.getSheetByName(PHOTOS_SHEET);
+ var map   = {};
+ if (!sheet) return map;
+ var values = sheet.getDataRange().getValues();
+ var headerRow = findPhotosHeaderRow_(values);
+ for (var i = headerRow; i < values.length; i++) {
+   // 0-based: A=0 B=1 C=2 D=3 … G=6 Used_In_Post
+   var cloudId = String(values[i][3] || "").trim();
+   var used    = String(values[i][6] || "").trim().toUpperCase();
+   if (cloudId && (used === "TRUE" || used === "1" || used === "YES")) {
+     map[cloudId] = "TRUE";
+   }
+ }
+ return map;
+}
+
+function findPhotosHeaderRow_(values) {
+ for (var i = 0; i < values.length; i++) {
+   var cell = String(values[i][1] || "").trim().toLowerCase();
+   if (cell === "tire_id" || cell === "tire id") return i;
+ }
+ return Math.max(0, (PHOTOS_HEADER_ROW || 3) - 1);
+}
+
 // ── Парсимо public_id → Tire_ID / Type / Index ──────────────────────────────
 // public_id виглядає як "tires/0052/0052_quick" або "tires/0052/0052_3"
-function parseResource_(resource) {
+function parseResource_(resource, usedMap) {
  var m = resource.public_id.match(/^tires\/(\d+)\/\d+_(quick|\d+)$/i);
  if (!m) {
    Logger.log("  ⚠️ Пропущено (не відповідає патерну): " + resource.public_id);
@@ -87,6 +121,7 @@ function parseResource_(resource) {
    : "";
 
  var kaReady = (resource.width === 1600 && resource.height === 1200) ? "TRUE" : "FALSE";
+ var used = (usedMap && usedMap[resource.public_id] === "TRUE") ? "TRUE" : "FALSE";
 
  return [
    tireId,
@@ -94,7 +129,7 @@ function parseResource_(resource) {
    resource.public_id,
    resource.secure_url,
    uploadedAt,
-   "FALSE",
+   used,
    index,
    kaReady
  ];
@@ -108,17 +143,26 @@ function sortRows_(a, b) {
  return a[6] - b[6];
 }
 
-// ── Перезаписуємо аркуш Photos (зберігаючи заголовок на рядку 3) ───────────
+// ── Перезаписуємо аркуш Photos (заголовок знаходимо динамічно) ───────────────
 function writeToSheet_(rows) {
  var ss    = SpreadsheetApp.getActiveSpreadsheet();
  var sheet = ss.getSheetByName(PHOTOS_SHEET);
  if (!sheet) throw new Error("Аркуш \"" + PHOTOS_SHEET + "\" не знайдено в цій таблиці");
 
- // Очищаємо всі дані ПІСЛЯ заголовка (рядок 3), лишаємо заголовок і
- // порожні рядки 1-2 недоторканими
+ var values = sheet.getDataRange().getValues();
+ var headerIdx0 = findPhotosHeaderRow_(values); // 0-based
+ var headerRow  = headerIdx0 + 1;               // 1-based
+ var firstData  = headerRow + 1;
+
+ // Заголовок B–I
+ sheet.getRange(headerRow, 2, 1, 8).setValues([[
+   "Tire_ID", "Type", "Cloudinary_ID", "URL",
+   "Uploaded_At", "Used_In_Post", "Index", "KA_Ready"
+ ]]);
+
  var lastRow = sheet.getLastRow();
- if (lastRow >= FIRST_DATA_ROW) {
-   sheet.getRange(FIRST_DATA_ROW, 1, lastRow - FIRST_DATA_ROW + 1, sheet.getLastColumn())
+ if (lastRow >= firstData) {
+   sheet.getRange(firstData, 1, lastRow - firstData + 1, sheet.getLastColumn())
      .clearContent();
  }
 
@@ -127,7 +171,6 @@ function writeToSheet_(rows) {
    return;
  }
 
- // Записуємо з колонки B (колонка A лишається порожньою службовою —
- // саме так влаштовані старі коректні рядки в таблиці)
- sheet.getRange(FIRST_DATA_ROW, 2, rows.length, rows[0].length).setValues(rows);
+ // Записуємо з колонки B (колонка A лишається порожньою службовою)
+ sheet.getRange(firstData, 2, rows.length, rows[0].length).setValues(rows);
 }

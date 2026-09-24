@@ -347,9 +347,6 @@ def _post_reifen_a(item: dict, index_str: str) -> str:
     dot        = _fmt(item.get("dot"))
     profil     = _fmt(item.get("profil_mm"))
     tid        = _fmt_id(item.get("id", ""))
-    comment    = _fmt(item.get("comment"))
-
-    comment_block = f"\n{comment}\n" if comment else ""
 
     passend = _build_passend_reifen(grosse)
     if not passend:
@@ -370,8 +367,7 @@ def _post_reifen_a(item: dict, index_str: str) -> str:
         f"{marke} {modell}\n"
         f"{grosse} {index_str}\n"
         f"DOT {dot}\n"
-        f"Profil ca. {profil} mm\n"
-        f"{comment_block}\n"
+        f"Profil ca. {profil} mm\n\n"
         f"Die Reifen befinden sich in einem sehr guten gebrauchten Zustand.\n\n"
         f"✅ Keine Beschädigungen\n"
         f"✅ Keine Schnitte\n"
@@ -458,7 +454,6 @@ def _post_komplett_a(item: dict, index_str: str, passend: str) -> str:
     dot      = _fmt(item.get("dot"))
     profil   = _fmt(item.get("profil_mm"))
     tid      = _fmt_id(item.get("id", ""))
-    comment  = _fmt(item.get("comment"))
 
     original     = "Original " if _is_oem(fmarke) else ""
     saison_label = saison + "reifen" if saison else "Reifen"
@@ -485,7 +480,6 @@ def _post_komplett_a(item: dict, index_str: str, passend: str) -> str:
         felg_lines.append(f"Größe: {disk_grosse}")   # 7Jx17, не 205/45 R17
     felgendaten_block = "\n".join(felg_lines)
 
-    comment_block = f"\n{comment}\n" if comment else ""
     passend_block = f"{passend}\n" if passend else ""
     zustand = _zustand(tid)
 
@@ -496,8 +490,7 @@ def _post_komplett_a(item: dict, index_str: str, passend: str) -> str:
         f"{rmarke} {rmodell}\n"
         f"{reifen_grosse} {index_str}\n"
         f"DOT {dot}\n"
-        f"Profil: {profil} mm\n"
-        f"{comment_block}\n\n"
+        f"Profil: {profil} mm\n\n"
         f"Zustand:\n"
         f"{zustand}\n\n\n"
         f"Passend u.a. für:\n"
@@ -523,7 +516,6 @@ def _post_reifen_b(item: dict, index_str: str) -> str:
     dot     = _fmt(item.get("dot"))
     profil  = _fmt(item.get("profil_mm"))
     tid     = _fmt_id(item.get("id", ""))
-    comment = _fmt(item.get("comment"))
 
     li      = _get_li(item)
     gi      = _get_gi(item)
@@ -536,8 +528,6 @@ def _post_reifen_b(item: dict, index_str: str) -> str:
         passend_block = "\n".join(f"  — {c}" for c in cars) + "\n  — Weitere Fahrzeuge mit der Reifengröße " + grosse
     else:
         passend_block = f"  — Weitere Fahrzeuge mit der Reifengröße {grosse}"
-
-    comment_block = f"\nHinweis: {comment}\n" if comment else ""
 
     w = 26  # ширина колонки лейблів
     title = _title_reifen(item)
@@ -554,7 +544,6 @@ def _post_reifen_b(item: dict, index_str: str) -> str:
         f"{_col('Lastindex / Geschw.', f'{li} / {gi}' if li or gi else '', w)}\n"
         f"{_col('DOT', dot, w)}\n"
         f"{_col('Profil', f'ca. {profil} mm', w)}\n"
-        f"{comment_block}"
         f"\n"
         f"Alle {s} Reifen gleichmäßig abgefahren, keine Flicken, keine Risse.\n"
         f"\n"
@@ -647,7 +636,6 @@ def _post_komplett_b(item: dict, index_str: str, passend: str) -> str:
     dot     = _fmt(item.get("dot"))
     profil  = _fmt(item.get("profil_mm"))
     tid     = _fmt_id(item.get("id", ""))
-    comment = _fmt(item.get("comment"))
 
     original     = "Original " if _is_oem(fmarke) else ""
     saison_label = saison + "reifen" if saison else "Reifen"
@@ -662,7 +650,6 @@ def _post_komplett_b(item: dict, index_str: str, passend: str) -> str:
     disk_grosse_display = disk_grosse if disk_grosse else f"{zoll} Zoll"
 
     passend_block = _passend_lines(passend, pcd)
-    comment_block = f"\nHinweis: {comment}\n" if comment else ""
     zustand       = _zustand(tid)
 
     w = 22
@@ -689,7 +676,6 @@ def _post_komplett_b(item: dict, index_str: str, passend: str) -> str:
         + (f"{_col('Lastindex / Geschw.', f'{li} / {gi}', w)}\n" if li or gi else "")
         + f"{_col('DOT', dot, w)}\n"
         f"{_col('Profil', f'ca. {profil} mm', w)}\n"
-        f"{comment_block}"
         f"\n"
         f"Zustand:\n"
         f"{zustand}\n"

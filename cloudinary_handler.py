@@ -112,7 +112,7 @@ def get_folder_photo_index() -> dict[str, dict]:
     кожен товар. Значно дешевше за виклик get_all_photo_urls() в циклі.
 
     Повертає:
-        {"0082": {"has_quick": True, "gallery_count": 3}, ...}
+        {"0082": {"has_quick": True, "gallery_count": 3, "total_count": 4}, ...}
 
     ID, яких немає серед ключів — не мають в Cloudinary ЖОДНОГО фото
     (тобто позиція ніколи не проходила через бот — /add чи /scan завжди
@@ -135,9 +135,14 @@ def get_folder_photo_index() -> dict[str, dict]:
                 parts = r["public_id"].split("/")
                 if len(parts) < 2:
                     continue
-                folder_id = parts[-2]          # tires/0082/0082_quick → "0082"
-                filename  = parts[-1]
-                entry = index.setdefault(folder_id, {"has_quick": False, "gallery_count": 0})
+                raw_id = parts[-2]  # tires/0082/0082_quick → "0082"
+                folder_id = raw_id.zfill(4) if str(raw_id).isdigit() else str(raw_id)
+                filename = parts[-1]
+                entry = index.setdefault(
+                    folder_id,
+                    {"has_quick": False, "gallery_count": 0, "total_count": 0},
+                )
+                entry["total_count"] += 1
                 if filename.endswith("_quick"):
                     entry["has_quick"] = True
                 else:
@@ -150,6 +155,33 @@ def get_folder_photo_index() -> dict[str, dict]:
         logger.error(f"Cloudinary get_folder_photo_index error: {e}")
 
     return index
+
+
+def list_all_tire_resources() -> list[dict]:
+    """
+    Усі файли в tires/* через Admin API (з width/height для KA_Ready).
+    Еквівалент Apps Script syncPhotosFromCloudinary → fetchAllCloudinaryResources_.
+    """
+    all_resources: list[dict] = []
+    next_cursor = None
+    try:
+        while True:
+            kwargs: dict = {
+                "type": "upload",
+                "prefix": f"{FOLDER_BASE}/",
+                "max_results": 500,
+            }
+            if next_cursor:
+                kwargs["next_cursor"] = next_cursor
+            result = cloudinary.api.resources(**kwargs)
+            all_resources.extend(result.get("resources") or [])
+            next_cursor = result.get("next_cursor")
+            if not next_cursor:
+                break
+    except Exception as e:
+        logger.error(f"Cloudinary list_all_tire_resources error: {e}")
+        raise
+    return all_resources
 
 # ==============================================================================
 # ФУНКЦІЇ ДЛЯ ФОЛБЕКУ ТА СУМІСНОСТІ

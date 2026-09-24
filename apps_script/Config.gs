@@ -37,7 +37,7 @@ var T_VERKAUF    = 16;  // Q — Preis (ціна продажу)
 var T_CLIENT     = 17;  // R — Client
 var T_DATUM_VERK = 18;  // S — Verkaufsdatum
 var T_DATUM_EINK = 19;  // T — Einkaufsdatum
-var T_PHOTO      = 20;  // U — Photo_Folder
+var T_PHOTO      = 20;  // U — Notiz (колишній Photo_Folder; шлях більше не пишемо)
 var T_MARKT_MIN  = 21;  // V — Markt_min
 var T_MARKT_ZIEL = 22;  // W — Markt_ziel
 var T_MARKT_MAX  = 23;  // X — Markt_max
@@ -56,7 +56,7 @@ var COL_DATE_PURCHASED = 20;  // T — Einkaufsdatum (1-based)
 //  G(6)=Einkaufspreis   H(7)=Preis (ціна продажу)  I(8)=Größe
 //  J(9)=PCD             K(10)=ET                    L(11)=Zoll
 //  M(12)=DIA            N(13)=Löcher                O(14)=Einkaufsdatum
-//  P(15)=Client         Q(16)=Verkaufsdatum         R(17)=Photo_Folder
+//  P(15)=Client         Q(16)=Verkaufsdatum         R(17)=Notiz (був Photo_Folder)
 //
 //  ⚠️ Колонки PCD/ET/Zoll/DIA/Löcher ідуть в ІНШОМУ порядку, ніж у шинах!
 //  ⚠️ Окремого поля "Coment" в листі Диски НЕМАЄ — коментар будується
@@ -78,7 +78,7 @@ var D_LOECHER     = 13;  // N — Löcher
 var D_EINKAUF_DAT = 14;  // O — Einkaufsdatum
 var D_CLIENT      = 15;  // P — Client
 var D_VERKAUF_DAT = 16;  // Q — Verkaufsdatum
-var D_PHOTO       = 17;  // R — Photo_Folder
+var D_PHOTO       = 17;  // R — Notiz (колишній Photo_Folder)
 
 // Колонки Диски (1-based, для getRange/setRange)
 var COL_D_STATUS    = 2;   // B — Status
@@ -110,7 +110,7 @@ var UNIFIED_PHOTO        = 17;  // R
 var UNIFIED_HEADERS = [
  "Status", "ID", "Marke", "Modell", "Größe", "Zoll", "Set",
  "Dot", "Saison", "Durchschnitt", "Felgen", "Coment",
- "Einkaufspreis", "Preis", "Client", "Einkaufsdatum", "Verkaufsdatum", "Photo_Folder"
+ "Einkaufspreis", "Preis", "Client", "Einkaufsdatum", "Verkaufsdatum", "Notiz"
 ];
 
 var UNIFIED_COLS = {
@@ -134,7 +134,7 @@ var STATUS_COLORS = {
  "В резерві":    "#c4c7c5",
 };
 
-// Фарбуємо статус лише до Photo_Folder — без Markt_* (V–Y) і далі
+// Фарбуємо статус лише до Notiz (U/R) — без Markt_* (V–Y) і далі
 var STATUS_COLOR_LAST_COL_TIRES = T_PHOTO + 1;  // U
 var STATUS_COLOR_LAST_COL_DISKS = D_PHOTO + 1;  // R
 

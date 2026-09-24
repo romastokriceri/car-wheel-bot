@@ -20,6 +20,7 @@ from config import (
     FCOL_GROSSE, FCOL_PCD, FCOL_ET, FCOL_ZOLL, FCOL_DIA, FCOL_LOECHER,
     FCOL_CLIENT, FCOL_VERKAUF_DAT, FCOL_EINKAUF_DAT, FCOL_PHOTO_FOLDER,
     ACCOUNTING_SHEET_NAME,
+    SHEET_HEADER_ROW, SHEET_FIRST_DATA_ROW,
 )
 from brands import canonicalize_brand
 
@@ -189,7 +190,7 @@ def _normalize_row(row: dict) -> dict:
         "client":        pick("Client", "Клієнт"),
         "belastung":     pick("Belastung", "Lastindex", "LI", "Belastungsindex"),
         "geschw":        pick("Geschwindigkeit", "Geschw", "SI", "Geschwindigkeitsindex"),
-        "photo_folder":  pick("Photo_Folder", "Photo", "Fotos"),
+        "notiz":         pick("Notiz", "Note", "Photo_Folder", "Photo", "Fotos"),
     }
 
 
@@ -217,31 +218,31 @@ def get_next_id(sheet: gspread.Worksheet) -> str:
 
 # ── Запис ─────────────────────────────────────────────────────────────────────
 
-def _append_row_no_autodetect(sheet: gspread.Worksheet, row: list) -> None:
+def _append_row_no_autodetect(
+    sheet: gspread.Worksheet,
+    row: list,
+    *,
+    first_data_row: int = SHEET_FIRST_DATA_ROW,
+) -> None:
     """
-    sheet.append_row(row) БЕЗ явного table_range дозволяє Google Sheets API
-    самому "вгадувати" межі таблиці, скануючи вміст листа — і якщо десь у
-    даних трапляється щось незвичне (порожні перші колонки в частині рядків,
-    сирі дані далеко праворуч тощо), API інколи вирішує, що "таблиця"
-    починається не з колонки A, і дописує новий рядок ЗІ ЗСУВОМ управо.
-    Те, що масив `row` в Python вже побудований "від колонки A", тут не
-    рятує — це не впливає на те, куди API вирішить його вставити.
+    Пише новий рядок у явний діапазон A{n}:… — без append_row() (той зсував колонки).
 
-    Тому визначаємо номер наступного порожнього рядка САМІ і пишемо через
-    update() у явно вказаний діапазон — жодного авто-визначення таблиці.
+    ВАЖЛИВО: ніколи не пишемо вище first_data_row (зазвичай 3).
+    Рядок 1 — службовий, рядок 2 — заголовки. Якщо get_all_values() порожній —
+    стартуємо з first_data_row, а не з 1 (раніше лот міг потрапити в рядок 1).
     """
-    next_row = len(sheet.get_all_values()) + 1
+    values = sheet.get_all_values()
+    last_occupied = first_data_row - 1  # «нічого» нижче заголовка
+    for i in range(first_data_row - 1, len(values)):
+        if any(str(c).strip() for c in values[i]):
+            last_occupied = i + 1  # 1-based
+    next_row = max(last_occupied + 1, first_data_row)
+
     end_col_a1 = gspread.utils.rowcol_to_a1(1, len(row))
     end_col_letters = "".join(ch for ch in end_col_a1 if ch.isalpha())
     cell_range = f"A{next_row}:{end_col_letters}{next_row}"
-    # ВАЖЛИВО: іменовані аргументи, а не позиційні! У gspread 5.x сигнатура була
-    # update(range_name, values, ...), а в gspread 6.x її ПОМІНЯЛИ МІСЦЯМИ на
-    # update(values, range_name, ...) — breaking change. Позиційний виклик
-    # sheet.update(cell_range, [row], ...) в gspread 6.x підставляв рядок з
-    # діапазоном туди, де очікувались значення, а масив даних — туди, де
-    # очікувався діапазон, що й спричиняло той самий зсув колонок, тільки з
-    # іншої причини. Іменовані kwargs однакові в обох версіях бібліотеки.
     sheet.update(range_name=cell_range, values=[row], value_input_option="USER_ENTERED")
+    logger.info("append row → %s!A%s (first_data=%s)", sheet.title, next_row, first_data_row)
 
 
 def add_felgen(
@@ -370,16 +371,16 @@ _MARKT_HEADERS = {
 
 
 def ensure_markt_headers(sheet=None) -> None:
-    """Дописує заголовки Markt_* у рядок 1, якщо колонок ще немає."""
+    """Дописує заголовки Markt_* у рядок заголовків (SHEET_HEADER_ROW), не в рядок 1."""
     sheet = sheet or _get_sheet()
     try:
-        header = sheet.row_values(1)
+        header = sheet.row_values(SHEET_HEADER_ROW)
         for col, name in _MARKT_HEADERS.items():
             idx = col - 1
             while len(header) <= idx:
                 header.append("")
             if not (header[idx] or "").strip():
-                sheet.update_cell(1, col, name)
+                sheet.update_cell(SHEET_HEADER_ROW, col, name)
                 header[idx] = name
     except Exception as e:
         logger.warning("ensure_markt_headers: %s", e)
@@ -421,7 +422,13 @@ def update_tire_fields(tire_id: str, updates: dict) -> bool:
     try:
         sheet = _get_sheet()
         numeric = tire_id.lstrip("0") or "0"
-        cell = sheet.find(tire_id, in_column=COL_ID) or sheet.find(numeric, in_column=COL_ID)
+        padded = tire_id.zfill(4) if str(tire_id).isdigit() else tire_id
+        cell = None
+        for cand in (padded, tire_id, numeric):
+            found = sheet.find(cand, in_column=COL_ID)
+            if found and found.row >= SHEET_FIRST_DATA_ROW:
+                cell = found
+                break
         if not cell:
             logger.warning(f"update_tire_fields: ID {tire_id} не знайдено в Tires")
             return False
@@ -488,7 +495,7 @@ def get_tire_by_id(tire_id: str) -> Optional[dict]:
                 "client":        g(COL_CLIENT),
                 "verkaufsdatum": g(COL_VERKAUF_DAT),
                 "einkaufsdatum": g(COL_EINKAUF_DAT),
-                "photo_folder":  g(COL_PHOTO),
+                "notiz":         g(COL_PHOTO),
                 "belastung":     g(COL_BELASTUNG),
                 "geschw":        g(COL_GESCHW),
             }
@@ -673,25 +680,41 @@ def set_status(item_id: str, status: str) -> bool:
     """
     Пише статус в Tires і/або Диски за ID.
     У таблицю — українські підписи: Доступно / Сірий / Продано.
+    Шукає ID з padding і без ("0082" / "82").
     """
-    numeric = item_id.lstrip("0") or "0"
+    raw = str(item_id or "").strip()
+    numeric = raw.lstrip("0") or "0"
+    padded = raw.zfill(4) if raw.isdigit() else raw
+    candidates = []
+    for c in (padded, raw, numeric):
+        if c and c not in candidates:
+            candidates.append(c)
     label = status_label_uk(status)
     wrote_any = False
 
+    def _find_and_set(sheet, id_col: int, status_col: int) -> bool:
+        for cand in candidates:
+            # find може знайти збіг у заголовку — пропускаємо рядки < FIRST_DATA
+            cells = sheet.findall(cand, in_column=id_col) if hasattr(sheet, "findall") else []
+            if not cells:
+                cell = sheet.find(cand, in_column=id_col)
+                cells = [cell] if cell else []
+            for cell in cells:
+                if cell and cell.row >= SHEET_FIRST_DATA_ROW:
+                    sheet.update_cell(cell.row, status_col, label)
+                    return True
+        return False
+
     try:
         sheet = _get_sheet()
-        cell = sheet.find(item_id, in_column=COL_ID) or sheet.find(numeric, in_column=COL_ID)
-        if cell:
-            sheet.update_cell(cell.row, COL_STATUS, label)
+        if _find_and_set(sheet, COL_ID, COL_STATUS):
             wrote_any = True
     except Exception as e:
         logger.error(f"set_status (Tires) error: {e}")
 
     try:
         felgen_sheet = _get_client().open_by_key(GOOGLE_SHEETS_ID).worksheet(FELGEN_SHEET_NAME)
-        cell = felgen_sheet.find(item_id, in_column=FCOL_ID) or felgen_sheet.find(numeric, in_column=FCOL_ID)
-        if cell:
-            felgen_sheet.update_cell(cell.row, FCOL_STATUS, label)
+        if _find_and_set(felgen_sheet, FCOL_ID, FCOL_STATUS):
             wrote_any = True
     except Exception as e:
         logger.error(f"set_status (Диски) error: {e}")
@@ -1206,7 +1229,7 @@ def get_felgen_by_id(felgen_id: str) -> Optional[dict]:
             "client":        g(FCOL_CLIENT),
             "verkaufsdatum": g(FCOL_VERKAUF_DAT),
             "einkaufsdatum": g(FCOL_EINKAUF_DAT),
-            "photo_folder":  g(FCOL_PHOTO_FOLDER),
+            "notiz":         g(FCOL_PHOTO_FOLDER),
             "item_type":     "felgen",
         }
     except Exception as e:
@@ -1263,27 +1286,63 @@ def find_felgen_for_car(pcd: str, et_min: int, et_max: int, zoll_list: list[int]
     return result
 
 
-def set_photo_folder(item_id: str, folder: str) -> bool:
-    """Пише шлях Cloudinary-папки в Tires і/або Диски."""
-    numeric = item_id.lstrip("0") or "0"
-    wrote = False
+def clear_stale_photo_folder_paths() -> int:
+    """
+    Чистить застарілі шляхи tires/XXXX у колонці Notiz (U / R),
+    щоб поле можна було використовувати для коментарів.
+    Не чіпає рядок 1 і рядок заголовків.
+    """
+    import re
+    pat = re.compile(r"^(tires|felgen)/\d+/?$", re.IGNORECASE)
+    cleared = 0
+
+    def _clear_col(sheet, col_idx: int, col_letter: str) -> int:
+        n = 0
+        col = sheet.col_values(col_idx)
+        updates = []
+        for i, val in enumerate(col):
+            row_num = i + 1
+            if row_num < SHEET_FIRST_DATA_ROW:
+                continue
+            if pat.match(str(val).strip()) or str(val).strip() == "F":
+                updates.append({"range": f"{col_letter}{row_num}", "values": [[""]]})
+        if updates:
+            sheet.batch_update(updates, value_input_option="USER_ENTERED")
+            n = len(updates)
+        return n
+
     try:
         sheet = _get_sheet()
-        cell = sheet.find(item_id, in_column=COL_ID) or sheet.find(numeric, in_column=COL_ID)
-        if cell:
-            sheet.update_cell(cell.row, COL_PHOTO, folder)
-            wrote = True
+        cleared += _clear_col(sheet, COL_PHOTO, "U")
     except Exception as e:
-        logger.error(f"set_photo_folder (Tires) error: {e}")
+        logger.error(f"clear_stale_photo_folder_paths (Tires): {e}")
     try:
         felgen_sheet = _get_client().open_by_key(GOOGLE_SHEETS_ID).worksheet(FELGEN_SHEET_NAME)
-        cell = felgen_sheet.find(item_id, in_column=FCOL_ID) or felgen_sheet.find(numeric, in_column=FCOL_ID)
-        if cell:
-            felgen_sheet.update_cell(cell.row, FCOL_PHOTO_FOLDER, folder)
-            wrote = True
+        cleared += _clear_col(felgen_sheet, FCOL_PHOTO_FOLDER, "R")
     except Exception as e:
-        logger.error(f"set_photo_folder (Диски) error: {e}")
-    return wrote
+        logger.error(f"clear_stale_photo_folder_paths (Диски): {e}")
+    if cleared:
+        logger.info("Cleared %s stale Photo_Folder path cells → Notiz free", cleared)
+    # Перейменовуємо заголовок Photo_Folder → Notiz у рядку заголовків (не в рядку 1)
+    try:
+        sheet = _get_sheet()
+        headers = sheet.row_values(SHEET_HEADER_ROW)
+        if len(headers) >= COL_PHOTO:
+            h = str(headers[COL_PHOTO - 1]).strip().lower()
+            if h in ("photo_folder", "photo", "fotos"):
+                sheet.update_cell(SHEET_HEADER_ROW, COL_PHOTO, "Notiz")
+    except Exception as e:
+        logger.warning("rename Tires Photo_Folder header: %s", e)
+    try:
+        felgen_sheet = _get_client().open_by_key(GOOGLE_SHEETS_ID).worksheet(FELGEN_SHEET_NAME)
+        headers = felgen_sheet.row_values(SHEET_HEADER_ROW)
+        if len(headers) >= FCOL_PHOTO_FOLDER:
+            h = str(headers[FCOL_PHOTO_FOLDER - 1]).strip().lower()
+            if h in ("photo_folder", "photo", "fotos"):
+                felgen_sheet.update_cell(SHEET_HEADER_ROW, FCOL_PHOTO_FOLDER, "Notiz")
+    except Exception as e:
+        logger.warning("rename Диски Photo_Folder header: %s", e)
+    return cleared
 
 
 def _normalize_id(raw) -> str:

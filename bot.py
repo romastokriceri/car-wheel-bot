@@ -39,7 +39,7 @@ from cloudinary_handler import (
     upload_quick_photo,
     get_only_gallery_urls,
     get_folder_photo_index,
-    folder_path,
+    list_all_tire_resources,
     delete_all_photos,
 )
 from config import ALLOWED_USER_IDS, BOT_USERNAME, SITE_URL, TELEGRAM_BOT_TOKEN
@@ -59,12 +59,13 @@ from photos_sheet import (
     mark_used_in_post,
     get_photo_coverage,
     clear_photos_for_tire,
+    sync_photos_from_cloudinary,
 )
 from kleinanzeigen_draft import build_kleinanzeigen_draft
 from post_generator import generate_kleinanzeigen_post
 from sheets import add_tire, add_felgen, get_recent_tires, get_tire_by_id, get_felgen_by_id, search_tires, format_find_results, join_grosse, join_felgen_grosse
 from sheets import _get_sheet, get_next_id, update_tire_fields, find_size_brand_matches, set_status
-from sheets import set_photo_folder, get_stock_stats, add_expense
+from sheets import get_stock_stats, add_expense, clear_stale_photo_folder_paths
 from sticker_generator import StickerConfig, StickerGenerator
 from sticker_generator import Tire as StickerTire
 from valuation import (
@@ -351,6 +352,7 @@ def info_menu_keyboard() -> InlineKeyboardMarkup:
         [InlineKeyboardButton("❄️ Топ список", callback_data="info_top")],
         [InlineKeyboardButton("🚫 Не пройшли через бота", callback_data="info_notbot")],
         [InlineKeyboardButton("📷 Не сфотографовано", callback_data="info_nophoto")],
+        [InlineKeyboardButton("🔄 Треба оновити фото", callback_data="info_needupdate")],
         [InlineKeyboardButton("◀️ Меню", callback_data="menu_back")],
     ])
 
@@ -581,7 +583,22 @@ async def menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     elif data == "menu_info":
         await _safe_edit(
             query,
-            "ℹ️ *Склад і фото*\n\nОбери розділ:",
+            "ℹ️ *Склад і фото*\n\n⏳ Синхронізую Photos з Cloudinary…",
+            parse_mode="Markdown",
+        )
+        sync_note = ""
+        try:
+            sync_stats = await asyncio.to_thread(_sync_photos_on_info)
+            sync_note = (
+                f"\n\n_Photos ↔ Cloudinary: {sync_stats.get('written', 0)} рядків"
+                f" (пропущено {sync_stats.get('skipped', 0)})_"
+            )
+        except Exception as e:
+            logger.error(f"menu_info photo sync: {e}", exc_info=True)
+            sync_note = "\n\n_⚠️ Синк Photos не вдався — цифри можуть бути застарілі._"
+        await _safe_edit(
+            query,
+            "ℹ️ *Склад і фото*\n\nОбери розділ:" + sync_note,
             parse_mode="Markdown",
             reply_markup=info_menu_keyboard(),
         )
@@ -646,7 +663,9 @@ async def info_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     if not _is_allowed(update):
         return
 
-    if query.data not in ("info_notbot", "info_nophoto", "info_stats", "info_top"):
+    if query.data not in (
+        "info_notbot", "info_nophoto", "info_stats", "info_top", "info_needupdate",
+    ):
         return
 
     await query.message.reply_text("⏳ Рахую...")
@@ -709,6 +728,7 @@ async def info_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         from sheets import get_inventory_lots
         lots_all = get_inventory_lots(include_sold=True)
         lots_live = [L for L in lots_all if L["status"] != "verkauft"]
+        # Cloudinary = наявність файлів; Photos = KA / типи (після синку на menu_info)
         folder_index = get_folder_photo_index()
         sheet_index = get_photo_coverage()
     except Exception as e:
@@ -719,24 +739,36 @@ async def info_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         )
         return
 
-    def _merged(tid: str) -> dict:
-        c = folder_index.get(tid, {})
-        s = sheet_index.get(tid, {})
-        return {
-            "has_quick": bool(c.get("has_quick") or s.get("has_quick")),
-            "gallery_count": max(int(c.get("gallery_count") or 0), int(s.get("gallery_count") or 0)),
-            "ka_ready": int(s.get("ka_ready") or 0),
-            "in_bot": tid in folder_index or tid in sheet_index,
-        }
+    def _cloud_total(tid: str) -> int:
+        return int(folder_index.get(tid, {}).get("total_count") or 0)
+
+    def _ka_ready(tid: str) -> int:
+        return int(sheet_index.get(tid, {}).get("ka_ready") or 0)
+
+    # «Пройшли через бота» — є папка/файли в Cloudinary (бот завжди туди грузить)
+    def _in_bot(tid: str) -> bool:
+        return tid in folder_index
 
     live_ids = [L["id"] for L in lots_live]
     by_id = {L["id"]: L for L in lots_live}
 
+    def _id_lines(ids: list[str]) -> list[str]:
+        lines = []
+        for tid in ids:
+            lot = by_id.get(tid) or {}
+            n = _cloud_total(tid)
+            grey = " (Сірий)" if lot.get("status") == "grau" else ""
+            extra = f" · {n} фото" if n else ""
+            lines.append(f"• #{tid}{extra}{grey}")
+        return lines
+
     if query.data == "info_stats":
         stock = get_stock_stats()
-        through = sum(1 for i in live_ids if _merged(i)["in_bot"])
-        photographed = sum(1 for i in live_ids if _merged(i)["gallery_count"] > 0)
-        ka_ok = sum(1 for i in live_ids if _merged(i)["ka_ready"] > 0)
+        through = sum(1 for i in live_ids if _in_bot(i))
+        # Відфоткані = більше 2 фото в папці Cloudinary
+        photographed = sum(1 for i in live_ids if _cloud_total(i) > 2)
+        need_upd = sum(1 for i in live_ids if 1 <= _cloud_total(i) <= 2)
+        ka_ok = sum(1 for i in live_ids if _ka_ready(i) > 0)
         n_live = len(live_ids)
         text = (
             f"📊 *Зведення складу*\n\n"
@@ -746,45 +778,57 @@ async def info_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
             f"💰 Продано: *{stock['verkauft']}*\n"
             f"🏎 Шини: {stock['reifen']} · 🔄 Комплекти: {stock['komplett']} · "
             f"🔩 Диски (окремо): {stock['felgen_only']}\n\n"
-            f"*Фото* _(без проданих, {n_live} лотів)_:\n"
+            f"*Фото* _(без проданих, {n_live} лотів; Cloudinary)_:\n"
             f"🤖 Пройшли через бота: *{through}/{n_live}*\n"
-            f"📷 Відфоткані (галерея): *{photographed}/{n_live}*\n"
+            f"📷 Відфоткані (>2 фото): *{photographed}/{n_live}*\n"
+            f"🔄 Треба оновити (1–2 фото): *{need_upd}/{n_live}*\n"
             f"🖼 Готові до Kleinanzeigen: *{ka_ok}/{n_live}*"
         )
         await query.message.reply_text(text, parse_mode="Markdown", reply_markup=info_back_keyboard())
         return
 
     if query.data == "info_notbot":
-        missing = [i for i in live_ids if not _merged(i)["in_bot"]]
-        lines = []
-        for tid in missing:
-            lot = by_id.get(tid) or {}
-            if lot.get("status") == "grau":
-                lines.append(f"• #{tid} (Сірий)")
-            else:
-                lines.append(f"• #{tid}")
+        missing = [i for i in live_ids if not _in_bot(i)]
         await _send_id_list(
             query.message,
-            f"🚫 *Не пройшли через бота: {len(missing)}* _(без проданих)_",
-            lines,
+            f"🚫 *Не пройшли через бота: {len(missing)}* _(без проданих; немає в Cloudinary)_",
+            _id_lines(missing),
         )
         return
 
     if query.data == "info_nophoto":
-        missing = [i for i in live_ids if _merged(i)["gallery_count"] == 0]
-        lines = []
-        for tid in missing:
-            lot = by_id.get(tid) or {}
-            if lot.get("status") == "grau":
-                lines.append(f"• #{tid} (Сірий)")
-            else:
-                lines.append(f"• #{tid}")
+        missing = [i for i in live_ids if _cloud_total(i) == 0]
         await _send_id_list(
             query.message,
-            f"📷 *Не сфотографовано: {len(missing)}* _(без проданих; сірі — у дужках)_",
-            lines,
+            f"📷 *Не сфотографовано: {len(missing)}* _(0 фото в Cloudinary; сірі — у дужках)_",
+            _id_lines(missing),
         )
         return
+
+    if query.data == "info_needupdate":
+        # Баг минулого: замість пачки лишилось 1 (або ≤2) фото
+        need = [i for i in live_ids if 1 <= _cloud_total(i) <= 2]
+        await _send_id_list(
+            query.message,
+            f"🔄 *Треба оновити фото: {len(need)}* _(1–2 файли в папці; без проданих)_",
+            _id_lines(need),
+        )
+        return
+
+
+def _sync_photos_on_info() -> dict:
+    """
+    Автоочистка Photos ↔ Cloudinary при відкритті «Інфо»
+    (логіка як Apps Script syncPhotosFromCloudinary + чистка застарілих tires/-шляхів у Notiz).
+    """
+    resources = list_all_tire_resources()
+    stats = sync_photos_from_cloudinary(resources)
+    try:
+        clear_stale_photo_folder_paths()
+    except Exception as e:
+        logger.warning("clear_stale_photo_folder_paths: %s", e)
+    return stats
+
 
 # ── Текстовий хендлер (диспетчер за ctx.user_data["awaiting"]) ───────────────
 
@@ -2313,7 +2357,6 @@ def _persist_lot_photos(
         add_photo(tid, "gallery", url, index=i, ka_ready=True)
         gallery_n += 1
 
-    set_photo_folder(tid, folder_path(tid))
     return {"quick": keep_quick, "gallery": gallery_n, "replaced": replace}
 
 
@@ -2549,7 +2592,6 @@ async def _upload_gallery_ka_background(bot, chat_id: int, tire_id: str, photo_b
         jpeg = await asyncio.to_thread(prepare_for_kleinanzeigen, photo_bytes)
         url, _ = await asyncio.to_thread(upload_gallery_photo, jpeg, tire_id, idx)
         add_photo(tire_id, "gallery", url, index=idx, ka_ready=True)
-        set_photo_folder(tire_id, folder_path(tire_id))
         await bot.send_message(
             chat_id=chat_id,
             text=f"✅ Фото {idx} готове для Kleinanzeigen (1600×1200, 4:3).",
@@ -2712,7 +2754,6 @@ async def import_got_quick(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> in
     photo_bytes = bytes(await tg_file.download_as_bytearray())
     url, _ = upload_quick_photo(prepare_for_gallery(photo_bytes), tire_id)
     add_photo(tire_id, "quick", url, index=0)
-    set_photo_folder(tire_id, folder_path(tire_id))
     ctx.user_data["import_quick_done"] = True
 
     await msg.reply_text(
@@ -3398,7 +3439,7 @@ def main() -> None:
         menu_callback,
         pattern="^menu_(list|back|find|car|fitment|post|stock|sticker|info|value|acc)$",
     ))
-    app.add_handler(CallbackQueryHandler(info_callback,         pattern="^info_(notbot|nophoto|stats|grau|top)$"))
+    app.add_handler(CallbackQueryHandler(info_callback,         pattern="^info_(notbot|nophoto|stats|top|needupdate)$"))
     app.add_handler(CallbackQueryHandler(print_callback,        pattern=r"^print_\d+$"))
     app.add_handler(CallbackQueryHandler(post_nophoto_callback, pattern=r"^post_nophoto_"))
     app.add_handler(CallbackQueryHandler(ka_json_callback, pattern=r"^ka_json_\d+$"))

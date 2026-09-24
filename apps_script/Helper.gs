@@ -30,7 +30,7 @@ function statusLabelUk(raw) {
   return String(raw || "").trim() || "Доступно";
 }
 
-/** Фарбує рядок Tires/Диски за статусом — лише до Photo_Folder (без Markt_*). */
+/** Фарбує рядок Tires/Диски за статусом — лише до Notiz (без Markt_*). */
 function colorSourceStatusRow_(sheet, row, status) {
   if (!sheet || row < 3) return;
   var name = sheet.getName();
@@ -95,6 +95,14 @@ function padId4(id) {
   return padLeft(s, 4);
 }
 
+/** Ключ порівняння ID: "82" і "0082" → однаковий ("0082"). */
+function idKey(id) {
+  var raw = String(id || "").trim();
+  if (!raw) return "";
+  if (/^\d+$/.test(raw)) return padId4(raw);
+  return raw.toLowerCase();
+}
+
 function parsePrice(val) {
   if (!val && val !== 0) return 0;
   var clean = String(val).trim().replace(/[€\s]/g, "").replace(",", ".");
@@ -129,7 +137,7 @@ function syncStatusToTwinSheet_(sourceName, row, rawStatus) {
   var src = ss.getSheetByName(sourceName);
   if (!src) return;
   var idCol = sourceName === SOURCE ? (T_ID + 1) : (D_ID + 1);
-  var id = String(src.getRange(row, idCol).getValue() || "").trim().toLowerCase();
+  var id = idKey(src.getRange(row, idCol).getValue());
   if (!id) return;
   var twinName = sourceName === SOURCE ? SOURCE_DISKS : SOURCE;
   var twin = ss.getSheetByName(twinName);
@@ -137,13 +145,14 @@ function syncStatusToTwinSheet_(sourceName, row, rawStatus) {
   var twinIdCol = twinName === SOURCE ? (T_ID + 1) : (D_ID + 1);
   var twinStatusCol = twinName === SOURCE ? (T_STATUS + 1) : (D_STATUS + 1);
   var vals = twin.getRange(3, twinIdCol, twin.getLastRow() - 2, 1).getValues();
+  var label = statusLabelUk(rawStatus);
   for (var i = 0; i < vals.length; i++) {
-    if (String(vals[i][0] || "").trim().toLowerCase() === id) {
+    if (idKey(vals[i][0]) === id) {
       var r = i + 3;
-      if (String(twin.getRange(r, twinStatusCol).getValue()) !== rawStatus) {
-        twin.getRange(r, twinStatusCol).setValue(rawStatus);
+      if (String(twin.getRange(r, twinStatusCol).getValue()) !== label) {
+        twin.getRange(r, twinStatusCol).setValue(label);
       }
-      try { colorSourceStatusRow_(twin, r, rawStatus); } catch (e) {}
+      try { colorSourceStatusRow_(twin, r, label); } catch (e) {}
       break;
     }
   }
@@ -278,7 +287,8 @@ function readArchiveRows(sheet, typeTag) {
    r[UNIFIED_CLIENT]       = archiveGetVal(row, headerMap, "client");
    r[UNIFIED_EINKAUF_DAT]  = archiveGetVal(row, headerMap, "einkaufsdatum");
    r[UNIFIED_VERKAUF_DAT]  = archiveGetVal(row, headerMap, "verkaufsdatum");
-   r[UNIFIED_PHOTO]        = archiveGetVal(row, headerMap, "photo_folder");
+   r[UNIFIED_PHOTO]        = archiveGetVal(row, headerMap, "notiz")
+     || archiveGetVal(row, headerMap, "photo_folder");
 
    if (typeTag && String(r[UNIFIED_COMENT]).indexOf(typeTag) === -1) {
      r[UNIFIED_COMENT] = r[UNIFIED_COMENT] ? typeTag + " " + r[UNIFIED_COMENT] : typeTag;
