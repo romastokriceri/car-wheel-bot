@@ -39,10 +39,10 @@ from datetime import date
 from typing import Any, Optional
 from urllib.parse import quote_plus
 
-import google.generativeai as genai
+from openai import OpenAI
 
 from config import (
-    GEMINI_API_KEY,
+    OMNIROUTER_API_KEY, OMNIROUTER_BASE_URL, VALUATION_MODEL,
     COL_MARKE,
     COL_MODELL,
     COL_GROSSE,
@@ -60,12 +60,12 @@ from sheets import _get_sheet
 
 logger = logging.getLogger(__name__)
 
-genai.configure(api_key=GEMINI_API_KEY)  # той самий ключ і виклик, що й у vision.py
+_client = OpenAI(api_key=OMNIROUTER_API_KEY or "missing", base_url=OMNIROUTER_BASE_URL, timeout=90)
 
 # Pro — оцінка вартості впливає на реальні гроші, а викликається нечасто
 # (по кнопці, не на кожне фото) — тож беремо якісну модель, не Flash.
 # Якщо важливіша швидкість/дешевизна — постав "gemini-2.5-flash".
-_MODEL_NAME = "gemini-2.5-pro"
+_MODEL_NAME = VALUATION_MODEL
 
 
 # ── Системний промпт (v2 — comp-anchored) ──────────────────────────────────
@@ -236,13 +236,7 @@ _VALUATION_SCHEMA = {
     },
 }
 
-_GEN_CONFIG = genai.types.GenerationConfig(
-    response_mime_type="application/json",
-    response_schema=_VALUATION_SCHEMA,
-    temperature=0.2,
-)
-
-_model = genai.GenerativeModel(_MODEL_NAME, system_instruction=_SYSTEM_PROMPT)
+_VALUATION_JSON_INSTRUCTION = "Return only JSON matching this schema:\n" + json.dumps(_VALUATION_SCHEMA)
 
 
 # ── Парсинг допоміжних значень з таблиці ───────────────────────────────────
@@ -652,17 +646,20 @@ def value_item(
     comparable_sales = comparable_sales or []
 
     try:
-        resp = _model.generate_content(
-            _build_user_message(item, comparable_sales),
-            generation_config=_GEN_CONFIG,
-            request_options={"timeout": 60},
+        resp = _client.chat.completions.create(
+            model=_MODEL_NAME,
+            messages=[
+                {"role": "system", "content": _SYSTEM_PROMPT + "\n\n" + _VALUATION_JSON_INSTRUCTION},
+                {"role": "user", "content": _build_user_message(item, comparable_sales)},
+            ],
+            response_format={"type": "json_object"}, temperature=0.2, timeout=60,
         )
-        return json.loads(resp.text)
+        return json.loads(resp.choices[0].message.content or "{}")
     except json.JSONDecodeError as e:
-        logger.error("value_item: не вдалося розпарсити JSON відповіді: %s | raw=%s", e, getattr(resp, "text", "")[:500])
+        logger.error("value_item: не вдалося розпарсити JSON відповіді: %s | raw=%s", e, resp.choices[0].message.content[:500])
         return {}
     except Exception as e:
-        logger.error("value_item: помилка запиту до Gemini: %s", e, exc_info=True)
+        logger.error("value_item: помилка запиту до OmniRouter: %s", e, exc_info=True)
         return {}
 
 

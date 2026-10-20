@@ -1,5 +1,5 @@
 """
-vision.py — Аналізатор коліс/шин через Gemini Vision.
+vision.py — Аналізатор коліс/шин через Gemini-моделі в OmniRouter.
 
 Архітектура (3 етапи):
   Етап 1 — gemini-2.5-flash читає 1–4 зображення і описує все у вільному тексті
@@ -11,8 +11,8 @@ vision.py — Аналізатор коліс/шин через Gemini Vision.
             • узгоджує locher vs pcd
             • якщо pcd=null але є locher+zoll → шукає кандидатів у wheel_database
 
-  Обидва Gemini-виклики виконуються через asyncio.to_thread (щоб синхронний
-  gRPC-виклик не блокував event loop бота) і мають повторні спроби при
+  Обидва запити до OmniRouter виконуються через asyncio.to_thread (щоб HTTP
+  виклик не блокував event loop бота) і мають повторні спроби при
   тимчасових помилках API (504/503/500/429). Якщо Етап 2 остаточно провалюється
   після повторів — результат Етапу 1 НЕ викидається: спрацьовує regex-фолбек,
   який витягує ET/PCD/locher/zoll прямо з вільного тексту.
@@ -30,27 +30,15 @@ import re
 import io
 from typing import Any
 
-import google.generativeai as genai
-from google.api_core.exceptions import (
-    DeadlineExceeded,
-    InternalServerError,
-    ResourceExhausted,
-    ServiceUnavailable,
-)
+from openai import OpenAI, APIConnectionError, APITimeoutError, InternalServerError, RateLimitError
 from PIL import Image
 
-from config import GEMINI_API_KEY, VISION_COLLAGE, VISION_MODEL
+from config import (OMNIROUTER_API_KEY, OMNIROUTER_BASE_URL, VISION_COLLAGE,
+                    VISION_MODEL, VISION_PRO_MODEL, VISION_PARSE_MODEL)
 
 logger = logging.getLogger(__name__)
 
-genai.configure(api_key=GEMINI_API_KEY)
-
-# Flash — швидкий аналіз зображення (за замовчуванням; можна flash-lite через VISION_MODEL)
-_model_vision = genai.GenerativeModel(VISION_MODEL)
-# Pro — точний аналіз (викликається вручну через кнопку)
-_model_vision_pro = genai.GenerativeModel("gemini-2.5-pro")
-# Flash — для парсингу тексту в JSON (швидко, без зображення)
-_model_parse  = genai.GenerativeModel("gemini-2.5-flash")
+_client = OpenAI(api_key=OMNIROUTER_API_KEY or "missing", base_url=OMNIROUTER_BASE_URL, timeout=300)
 
 # ── Response Schema ───────────────────────────────────────────────────────────
 # nullable: true обов'язковий для полів де дані можуть бути відсутні на фото.
@@ -125,7 +113,16 @@ _RESPONSE_SCHEMA = {
             "type": "string",
             "nullable": True,
             "enum": ["Sommer", "Winter", "Ganzjahres"],
-            "description": "Сезон за малюнком протектора: M+S/сніжинка=Winter, без=Sommer",
+            "description": "Попередня підказка сезону. null, якщо фото не дає достатньо даних для розрізнення.",
+        },
+        "saison_confidence": {
+            "type": "string", "nullable": True,
+            "enum": ["high", "medium", "low"],
+            "description": "Якість видимих доказів, не ймовірність: high=чіткий прямий напис сезону; medium=читабельна модель/маркування без однозначного прямого напису; low=лише малюнок протектора або нечітке фото.",
+        },
+        "saison_evidence": {
+            **_NULLABLE_STR,
+            "description": "Коротко назви тільки видимі ознаки, що підтримують підказку або не дозволяють визначити сезон (напр. 'чітко видно ALL SEASON', 'видно 3PMSF, але це не розрізняє зимову та всесезонну').",
         },
         "profil_mm": {**_NULLABLE_STR, "description": "Залишок протектора в мм (якщо видно на глибиномірі або індикаторі)"},
         "belastung": {**_NULLABLE_STR, "description": "Load index (91, 94, 96...)"},
@@ -192,6 +189,11 @@ _RESPONSE_SCHEMA = {
                     "nullable": True,
                     "enum": ["Sommer", "Winter", "Ganzjahres"],
                 },
+                "saison_confidence": {
+                    "type": "string", "nullable": True,
+                    "enum": ["high", "medium", "low"],
+                },
+                "saison_evidence": _NULLABLE_STR,
                 "profil_mm": _NULLABLE_STR,
                 "belastung": _NULLABLE_STR,
                 "geschw":    _NULLABLE_STR,
@@ -214,11 +216,7 @@ _RESPONSE_SCHEMA = {
     },
 }
 
-_GEN_CONFIG = genai.types.GenerationConfig(
-    response_mime_type="application/json",
-    response_schema=_RESPONSE_SCHEMA,
-    temperature=0.1,
-)
+_SCHEMA_PROMPT = "Return only a JSON object matching this JSON Schema exactly:\n" + json.dumps(_RESPONSE_SCHEMA, ensure_ascii=False)
 
 # Крок 1: вільний аналіз без схеми — модель нічого не боїться
 # Підтримує 1–4 зображення одного колеса з різних ракурсів
@@ -253,8 +251,28 @@ _PROMPT_VISION = """\
 - Розмір (наприклад 205/55 R16)
 - Бренд і модель
 - DOT-код
-- Сезон (літо/зима/всесезон)
+- Сезон як ПОПЕРЕДНЮ ПІДКАЗКУ за сукупністю доказів, окремо зазнач якість доказів і коротку видиму підставу
 - Індекси навантаження та швидкості
+
+ВАЖЛИВО ДЛЯ СЕЗОНУ — НЕ ВГАДУЙ:
+- Найсильніші фото-докази: чіткий напис на самій шині або її оригінальній етикетці
+  WINTER / WINTER TYRE, SUMMER / SUMMER TYRE, ALL SEASON / ALL WEATHER / 4SEASON.
+  Збережи дослівний напис у saison_evidence; прямий чіткий напис дає high.
+- Розбірливо видимі бренд і повна модель можуть бути корисними для перевірки в
+  каталозі виробника, але не класифікуй модель за пам'яттю чи здогадом. Якщо прямої
+  сезонної позначки немає, така підказка максимум medium і назви точну модель як доказ.
+- 3PMSF (гора зі сніжинкою) підтверджує проходження вимог для снігових умов, але
+  сам по собі НЕ відрізняє спеціальну зимову шину від всесезонної/всепогодної.
+- M+S / M&S саме по собі НЕ розрізняє зиму та всесезонну шину й не є достатнім
+  для вибору сезону. Якщо це єдина ознака — saison=null, впевненість low, поясни це.
+- Малюнок протектора — слабка ознака. Можна дати лише low-підказку, якщо малюнок
+  видно чітко; не роби висновок тільки за симетрією, ламелями чи глибиною протектора.
+- Відсутність видимої сніжинки чи M+S НЕ означає літо. Якщо фото темне, брудне,
+  обрізане або боковина нечітка — saison=null, впевненість low, попроси фото боковини.
+- Розмір, DOT, індекси швидкості/навантаження та пора року з контексту не визначають сезон.
+- confidence описує якість доказів, а не статистичну ймовірність правильності.
+- saison_evidence — одне коротке речення про те, що реально видно. Не показуй покрокові
+  міркування. Якщо saison=null, поясни, яких даних бракує або чому ознаки неоднозначні.
 
 Пиши все що бачиш, навіть якщо нечітко — пиши "схоже на IS46" або "можливо 6J".
 Не пропускай жодного напису на металі, картоні чи етикетці.
@@ -273,6 +291,9 @@ _PROMPT_PARSE = """\
 - pcd: розболтовка якщо згадується (5x112), null якщо ні
 - dia: null, якщо в тексті немає буквально вибитого числа діаметра ЦО (не виводь з KBA/OEM-номера)
 - type: "felge" якщо тільки диск, "reifen" якщо тільки шина, "komplett" якщо обидва разом
+- saison: лише попередня підказка за правилами сезонної класифікації з фотоопису; null при неоднозначності
+- saison_confidence: "high" / "medium" / "low" за якістю доказів, не відсоток; null якщо нема доказів
+- saison_evidence: коротка видима підстава або пояснення неоднозначності; не вигадуй маркування
 - id: ID з картки/бирки в кадрі, тільки цифри, null якщо картки не було
 - quantity: кількість з етикетки/бирки, тільки цифра, null якщо не вказано
 
@@ -501,12 +522,12 @@ def _enhance_for_ocr(image: Image.Image) -> Image.Image:
 # 500 InternalServerError, 429 ResourceExhausted. Усі інші винятки (наприклад
 # помилки схеми/аргументів) НЕ ретраяться і одразу летять нагору — як і раніше.
 
-_RETRYABLE_EXC = (DeadlineExceeded, ResourceExhausted, ServiceUnavailable, InternalServerError)
+_RETRYABLE_EXC = (APIConnectionError, APITimeoutError, InternalServerError, RateLimitError)
 
 
 async def _call_model_with_retry(
-    model: genai.GenerativeModel,
-    contents,
+    model: str,
+    contents: str | list,
     *,
     generation_config,
     timeout: int,
@@ -514,9 +535,8 @@ async def _call_model_with_retry(
     backoff: float = 2.0,
 ):
     """
-    Викликає model.generate_content() через asyncio.to_thread — синхронний
-    gRPC-виклик інакше блокує весь event loop бота (а отже й усіх інших
-    користувачів) на весь час очікування відповіді Gemini.
+    Викликає OmniRouter через asyncio.to_thread, щоб синхронний HTTP-запит
+    не блокував event loop бота.
 
     При тимчасових помилках API повторює виклик до `retries` разів з
     лінійним backoff (2с, 4с, 6с...).
@@ -524,32 +544,31 @@ async def _call_model_with_retry(
     last_exc: Exception | None = None
     for attempt in range(1, retries + 2):
         try:
-            return await asyncio.to_thread(
-                model.generate_content,
-                contents,
-                generation_config=generation_config,
-                request_options={"timeout": timeout},
-            )
+            kwargs = {"model": model, "messages": [{"role": "user", "content": contents}],
+                      "temperature": generation_config.get("temperature", 0.1)}
+            if generation_config.get("json"):
+                kwargs["response_format"] = {"type": "json_object"}
+            return await asyncio.to_thread(_client.chat.completions.create, **kwargs, timeout=timeout)
         except _RETRYABLE_EXC as e:
             last_exc = e
             if attempt <= retries:
                 wait = backoff * attempt
                 logger.warning(
                     "%s: спроба %d/%d не вдалась (%s) — повтор через %.1fс",
-                    model.model_name, attempt, retries + 1, type(e).__name__, wait,
+                    model, attempt, retries + 1, type(e).__name__, wait,
                 )
                 await asyncio.sleep(wait)
             else:
                 logger.error(
                     "%s: усі %d спроб(и) провалились (%s)",
-                    model.model_name, retries + 1, type(e).__name__,
+                    model, retries + 1, type(e).__name__,
                 )
     raise last_exc
 
 
 # ── Внутрішній pipeline ───────────────────────────────────────────────────────
 
-async def _run_pipeline(photos_raw: list[bytes], vision_model: genai.GenerativeModel) -> dict:
+async def _run_pipeline(photos_raw: list[bytes], vision_model: str) -> dict:
     """
     Спільний двоетапний pipeline для Flash і Pro.
     Етап 1 — vision_model аналізує зображення → вільний текст
@@ -563,7 +582,7 @@ async def _run_pipeline(photos_raw: list[bytes], vision_model: genai.GenerativeM
     use_collage = (
         VISION_COLLAGE
         and n_src > 1
-        and "pro" not in (vision_model.model_name or "")
+        and "pro" not in vision_model.lower()
     )
     if use_collage:
         from image_processor import compose_vision_contact_sheet
@@ -572,7 +591,7 @@ async def _run_pipeline(photos_raw: list[bytes], vision_model: genai.GenerativeM
         collage_note = (
             f" (усі {n_src} кадри зведені в ОДИН колаж 2×2; читай кожну клітинку окремо)"
         )
-        logger.info("Vision: колаж з %d фото → 1 зображення (%s)", n_src, vision_model.model_name)
+        logger.info("Vision: колаж з %d фото → 1 зображення (%s)", n_src, vision_model)
     else:
         enhanced = await asyncio.gather(*[
             asyncio.to_thread(_enhance_for_ocr, Image.open(io.BytesIO(b)))
@@ -580,33 +599,39 @@ async def _run_pipeline(photos_raw: list[bytes], vision_model: genai.GenerativeM
         ])
         images = list(enhanced)
         collage_note = ""
-        logger.info("Vision: аналіз %d фото (модель: %s)", n_src, vision_model.model_name)
+        logger.info("Vision: аналіз %d фото (модель: %s)", n_src, vision_model)
 
     n = n_src
     prompt_vision = _PROMPT_VISION.format(n=n, collage_note=collage_note)
-    timeout = 300 if "pro" in vision_model.model_name else 60
+    timeout = 300 if "pro" in vision_model.lower() else 90
+    image_content = [{"type": "text", "text": prompt_vision}]
+    for image in images:
+        buf = io.BytesIO()
+        image.save(buf, format="JPEG", quality=92)
+        import base64
+        image_content.append({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")}})
     resp1 = await _call_model_with_retry(
         vision_model,
-        [prompt_vision, *images],
-        generation_config=genai.types.GenerationConfig(temperature=0.2),
+        image_content,
+        generation_config={"temperature": 0.2},
         timeout=timeout,
         retries=1,
     )
-    raw_text = resp1.text
+    raw_text = resp1.choices[0].message.content or ""
     logger.info("=== VISION RAW TEXT ===\n%s\n======================", raw_text)
 
     # Етап 2: парсинг тексту в JSON (дешевий виклик — без картинок, 2 повтори)
     parse_prompt = _PROMPT_PARSE.format(raw_text=raw_text)
     try:
         resp2 = await _call_model_with_retry(
-            _model_parse,
-            parse_prompt,
-            generation_config=_GEN_CONFIG,
+            VISION_PARSE_MODEL,
+            _SCHEMA_PROMPT + "\n\n" + parse_prompt,
+            generation_config={"temperature": 0.1, "json": True},
             timeout=45,
             retries=2,
         )
-        data = json.loads(resp2.text)
-    except (*_RETRYABLE_EXC, json.JSONDecodeError) as e:
+        data = json.loads(resp2.choices[0].message.content or "{}")
+    except Exception as e:
         logger.error(
             "Етап 2 (JSON-парсинг) остаточно провалився (%s) — fallback на regex-екстракцію з raw_text",
             type(e).__name__, exc_info=True,
@@ -666,7 +691,7 @@ async def analyze_tire_photo(photo_bytes: bytes | list[bytes]) -> dict:
     """
     photos_raw = [photo_bytes] if isinstance(photo_bytes, bytes) else list(photo_bytes[:4])
     try:
-        return await _run_pipeline(photos_raw, _model_vision)
+        return await _run_pipeline(photos_raw, VISION_MODEL)
     except json.JSONDecodeError as e:
         logger.error("Vision JSON parse error: %s", e)
         return {}
@@ -682,7 +707,7 @@ async def analyze_tire_photo_pro(photo_bytes: bytes | list[bytes]) -> dict:
     """
     photos_raw = [photo_bytes] if isinstance(photo_bytes, bytes) else list(photo_bytes[:4])
     try:
-        return await _run_pipeline(photos_raw, _model_vision_pro)
+        return await _run_pipeline(photos_raw, VISION_PRO_MODEL)
     except json.JSONDecodeError as e:
         logger.error("Vision Pro JSON parse error: %s", e)
         return {}
@@ -701,6 +726,21 @@ def _v(data: dict, key: str, fallback: str = "—") -> str:
     return text
 
 
+def _season_hint(data: dict) -> str:
+    """Коротко показує підказку моделі та якість її видимих доказів."""
+    confidence = {
+        "high": "сильні ознаки",
+        "medium": "неоднозначні ознаки",
+        "low": "слабкі ознаки",
+    }.get(str(data.get("saison_confidence") or "").lower(), "якість не оцінена")
+    evidence = data.get("saison_evidence")
+    if evidence:
+        return f"🧠 Підказка AI ({confidence}): {_v(data, 'saison_evidence')}"
+    if data.get("saison"):
+        return f"🧠 Підказка AI: {_v(data, 'saison')} ({confidence}; перевір перед збереженням)"
+    return "🧠 AI не визначив сезон за фото — перевір маркування або обери нижче."
+
+
 def format_tire_summary(data: dict) -> str:
     grosse    = _v(data, "grosse")
     felgentyp = data.get("felgentyp") or ""
@@ -712,6 +752,7 @@ def format_tire_summary(data: dict) -> str:
         f"🔹 Розмір:          *{size_str}*",
         f"🔹 DOT:             *{_v(data, 'dot')}*",
         f"🔹 Сезон:           *{_v(data, 'saison')}*",
+        _season_hint(data),
         f"🔹 Профіль:         *{_v(data, 'profil_mm')} мм*",
         f"🔹 Belastungsindex: *{_v(data, 'belastung')}*",
         f"🔹 Geschw.index:    *{_v(data, 'geschw')}*",
@@ -753,5 +794,6 @@ def format_komplett_summary(data: dict) -> str:
         f"  › DOT: *{_v(reifen, 'dot')}*  "
         f"Сезон: *{_v(reifen, 'saison')}*  "
         f"Профіль: *{_v(reifen, 'profil_mm')} мм*",
+        _season_hint(reifen),
     ]
     return "\n".join(lines)

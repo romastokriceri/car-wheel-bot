@@ -258,7 +258,8 @@ def add_felgen(
         sheet  = client.open_by_key(GOOGLE_SHEETS_ID).worksheet(FELGEN_SHEET_NAME)
 
         values_by_col = {
-            FCOL_STATUS:     "Доступно",
+            # Порожній = «нульовий» статус: «Доступно» ставимо вручну лише після викладки
+            FCOL_STATUS:     "",
             FCOL_ID:         felgen_id,
             FCOL_MARKE:      canonicalize_brand(felgen_data.get("felgen_marke") or ""),
             FCOL_MODELL:     felgen_data.get("felgen_modell") or "",
@@ -298,7 +299,8 @@ def add_tire(vision_data: dict, price: str, set_count: str, tire_id: str | None 
         raw_grosse, raw_felgtyp = split_grosse(raw_grosse)
 
     values_by_col = {
-        COL_STATUS:       "Доступно",
+        # Порожній = «нульовий» статус: «Доступно» ставимо вручну лише після викладки
+        COL_STATUS:       "",
         COL_ID:           tire_id,
         COL_MARKE:        canonicalize_brand(vision_data.get("marke") or ""),
         COL_MODELL:       vision_data.get("modell")    or "",
@@ -599,10 +601,13 @@ _STATUS_ALIASES: dict[str, str] = {
 
 
 def canon_status(raw: str) -> str:
-    """Нормалізує статус з таблиці: Доступно→lager, Сірий→grau, Продано→verkauft."""
+    """
+    Нормалізує статус: Доступно→lager, Сірий→grau, Продано→verkauft.
+    Порожнє поле («нульовий» статус до викладки) → "" — НЕ lager.
+    """
     s = str(raw or "").strip().lower()
     if not s:
-        return "lager"
+        return ""
     mapped = _STATUS_ALIASES.get(s)
     if mapped:
         return mapped
@@ -625,7 +630,9 @@ def status_label_uk(raw: str) -> str:
         return "Доступно"
     if c == "pending":
         return "В очікуванні"
-    return str(raw or "").strip() or "Доступно"
+    if not c:
+        return ""
+    return str(raw or "").strip()
 
 
 def find_size_brand_matches(item_type: str, marke: str, size_full: str, exclude_id: str | None = None) -> list[dict]:
@@ -634,8 +641,8 @@ def find_size_brand_matches(item_type: str, marke: str, size_full: str, exclude_
     НЕ продані (Tires — для reifen/komplett, Диски — для felge), ті що
     збігаються за маркою + повним розміром. Продані (verkauft) ігноруються
     повністю — вони більше не "зайняті" в цьому розмірі.
-    Повертає [{"id":.., "status":"lager"/"grau"}], спочатку lager, потім grau
-    (щоб було видно: чи вже є щось активне для продажу, чи тільки резерв).
+    Повертає [{"id":.., "status":"lager"/"grau"/""}], спочатку lager, потім grau,
+    потім без статусу.
     """
     marke_n = (marke or "").strip().lower()
     size_n  = (size_full or "").strip().lower().replace(" ", "")
@@ -655,7 +662,7 @@ def find_size_brand_matches(item_type: str, marke: str, size_full: str, exclude_
                     continue
                 r_size = r["grosse"].strip().lower().replace(" ", "")
                 if r["marke"].strip().lower() == marke_n and r_size == size_n:
-                    matches.append({"id": r["id"], "status": r_status or "lager"})
+                    matches.append({"id": r["id"], "status": r_status})
         else:
             sheet = _get_sheet()
             for raw in _safe_get_all_rows(sheet):
@@ -667,12 +674,13 @@ def find_size_brand_matches(item_type: str, marke: str, size_full: str, exclude_
                     continue
                 r_size = f"{r['grosse']}{r['felgentyp']}".strip().lower().replace(" ", "")
                 if r["marke"].strip().lower() == marke_n and r_size == size_n:
-                    matches.append({"id": r["id"], "status": r_status or "lager"})
+                    matches.append({"id": r["id"], "status": r_status})
     except Exception as e:
         logger.error(f"find_size_brand_matches error: {e}")
         return []
 
-    matches.sort(key=lambda m: 0 if m["status"] == "lager" else 1)
+    _rank = {"lager": 0, "grau": 1, "": 2}
+    matches.sort(key=lambda m: _rank.get(m["status"], 3))
     return matches
 
 
@@ -1280,9 +1288,10 @@ def find_felgen_for_car(pcd: str, et_min: int, et_max: int, zoll_list: list[int]
             continue
         if et_min - 5 <= f_et <= et_max + 5 and f_zoll in zoll_list:
             f = dict(f)
-            f["_status_norm"] = status_norm or "lager"
+            f["_status_norm"] = status_norm  # "" = нульовий статус, не lager
             result.append(f)
-    result.sort(key=lambda f: 0 if f["_status_norm"] == "lager" else 1)
+    _rank = {"lager": 0, "": 1, "grau": 2}
+    result.sort(key=lambda f: _rank.get(f["_status_norm"], 3))
     return result
 
 
@@ -1525,6 +1534,7 @@ def get_stock_stats() -> dict:
         "lager": 0,
         "grau": 0,
         "verkauft": 0,
+        "empty": 0,
         "other": 0,
         "komplett": 0,
         "reifen": 0,
@@ -1536,7 +1546,10 @@ def get_stock_stats() -> dict:
     for lot in get_inventory_lots(include_sold=True):
         stats["total"] += 1
         st = lot["status"]
-        stats[st] = stats.get(st, 0) + 1
+        if not st:
+            stats["empty"] += 1
+        else:
+            stats[st] = stats.get(st, 0) + 1
         if lot["kind"] == "komplett":
             stats["komplett"] += 1
         elif lot["kind"] == "felgen":

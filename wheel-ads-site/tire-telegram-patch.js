@@ -29,6 +29,20 @@ async function load() {
   }
 
   const initData = tgApp?.initData || "";
+  const cacheKey = `wheel-ad:tire:${String(rawId).replace(/\D/g, "")}`;
+  const cached = localStorage.getItem(cacheKey);
+  if (cached) {
+    try {
+      const entry = JSON.parse(cached);
+      if (entry.expiresAt > Date.now()) {
+        currentData = entry.data;
+        render(entry.data);
+        return;
+      }
+    } catch (_) {
+      localStorage.removeItem(cacheKey);
+    }
+  }
   const apiUrl =
     `/api/tire?id=${encodeURIComponent(rawId)}` +
     (initData ? `&initData=${encodeURIComponent(initData)}` : "");
@@ -40,6 +54,9 @@ async function load() {
       return;
     }
     const data = await res.json();
+    try {
+      localStorage.setItem(cacheKey, JSON.stringify({ data, expiresAt: Date.now() + 60_000 }));
+    } catch (_) {}
     currentData = data;
     render(data);
   } catch (e) {

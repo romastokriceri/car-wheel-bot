@@ -4,7 +4,8 @@
 
 function canonStatus(raw) {
   var s = String(raw || "").trim().toLowerCase();
-  if (!s) return "lager";
+  // Порожній = «нульовий» статус (до викладки) — НЕ lager / НЕ «Доступно»
+  if (!s) return "";
   // «сіре/сірий/grau/gray/резерв» — також часткові збіги (dropdown інколи дає зайві пробіли/форми)
   if (["verkauft", "продано", "sold", "продан"].indexOf(s) !== -1 || s.indexOf("прода") === 0) return "verkauft";
   if (
@@ -27,7 +28,7 @@ function statusLabelUk(raw) {
   if (c === "grau")     return "Сірий";
   if (c === "pending")  return "В очікуванні";
   if (c === "lager")    return "Доступно";
-  return String(raw || "").trim() || "Доступно";
+  return String(raw || "").trim();
 }
 
 /** Фарбує рядок Tires/Диски за статусом — лише до Notiz (без Markt_*). */

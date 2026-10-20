@@ -55,10 +55,14 @@ GOOGLE_CREDENTIALS_FILE = os.environ.get("GOOGLE_CREDENTIALS_FILE", "credentials
 FELGEN_SHEET_ID = os.environ.get("FELGEN_SHEET_ID", "") or GOOGLE_SHEETS_ID
 
 # ── AI ────────────────────────────────────────────────────────────────────────
-GEMINI_API_KEY    = os.environ["GEMINI_API_KEY"]
+# OmniRouter OpenAI-compatible API (Gemini models remain selectable by model ID).
+OMNIROUTER_API_KEY = os.environ.get("OMNIROUTER_API_KEY", "")
+OMNIROUTER_BASE_URL = os.environ.get("OMNIROUTER_BASE_URL", "https://omnirouter.li/v1").strip()
+VISION_MODEL = os.environ.get("VISION_MODEL", "google/gemini-2.5-flash").strip()
+VISION_PRO_MODEL = os.environ.get("VISION_PRO_MODEL", "google/gemini-2.5-pro").strip()
+VISION_PARSE_MODEL = os.environ.get("VISION_PARSE_MODEL", "google/gemini-2.5-flash").strip()
+VALUATION_MODEL = os.environ.get("VALUATION_MODEL", "google/gemini-2.5-pro").strip()
 ANTHROPIC_API_KEY = os.environ["ANTHROPIC_API_KEY"]
-# Дешевше за 2.5-flash: gemini-2.5-flash-lite (гірше читає дрібні штампи).
-VISION_MODEL = os.environ.get("VISION_MODEL", "gemini-2.5-flash").strip()
 # 2+ фото → один колаж у Flash (1 картинка в білінг). Pro лишає окремі кадри.
 VISION_COLLAGE = os.environ.get("VISION_COLLAGE", "1").strip().lower() not in (
     "0", "false", "no", "off",

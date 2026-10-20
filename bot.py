@@ -336,8 +336,7 @@ def main_menu_keyboard() -> InlineKeyboardMarkup:
             InlineKeyboardButton("ℹ️ Склад / фото", callback_data="menu_info"),
         ],
         [
-            InlineKeyboardButton("🚗 По авто", callback_data="menu_car"),
-            InlineKeyboardButton("🔩 Диск", callback_data="menu_fitment"),
+            InlineKeyboardButton("🔩 Диски / авто / ID", callback_data="menu_disks"),
         ],
     ])
 
@@ -398,6 +397,19 @@ def confirm_keyboard(
         rows.append(extra_row)
     rows.append([InlineKeyboardButton("❌ Скасувати", callback_data="menu_back")])
     return InlineKeyboardMarkup(rows)
+
+
+def season_choice_row(data: dict) -> list[InlineKeyboardButton]:
+    """Швидке ручне підтвердження сезону після підказки AI."""
+    current = (data or {}).get("saison")
+    choices = (("Sommer", "☀️ Лето"), ("Winter", "❄️ Зима"), ("Ganzjahres", "🌦 Всесезон"))
+    return [
+        InlineKeyboardButton(
+            f"{label}{' ✓' if current == value else ''}",
+            callback_data=f"season_set_{value}",
+        )
+        for value, label in choices
+    ]
 
 
 def _meta_lines(ctx: ContextTypes.DEFAULT_TYPE) -> str:
@@ -514,27 +526,14 @@ async def menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     if data == "menu_back":
         await show_main_menu(update)
 
-    elif data == "menu_car":
-        ctx.user_data["awaiting"] = "car"
+    elif data in ("menu_disks", "menu_car", "menu_fitment"):
+        ctx.user_data["awaiting"] = "disk_search"
         await _safe_edit(
             query,
-            "🚗 *Пошук по авто*\n\n"
-            "Введи назву авто:\n"
-            "`Golf 7`, `BMW 3er E46`, `Audi A4 B8`\n"
-            "`Octavia III`, `Mercedes C-Klasse W205`",
-            parse_mode="Markdown",
-            reply_markup=back_keyboard(),
-        )
-
-    elif data == "menu_fitment":
-        ctx.user_data["awaiting"] = "fitment"
-        await _safe_edit(
-            query,
-            "🔩 *Перевірка диска*\n\n"
-            "Введи параметри диска:\n"
-            "`5x112 ET40 R18`\n"
-            "`5x112 ET35 R19 57.1`\n\n"
-            "_PCD · ET · Zoll · (DIA — необов'язково)_",
+            "🔩 *Пошук дисків*\n\n"
+            "Введи ID диска, параметри диска або назву авто:\n"
+            "`0081` · `5x112 ET40 R18` · `Golf 7` · `BMW 3er E46`\n\n"
+            "Також можна шукати за маркою, розміром чи іншими значеннями.",
             parse_mode="Markdown",
             reply_markup=back_keyboard(),
         )
@@ -774,6 +773,7 @@ async def info_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
             f"📊 *Зведення складу*\n\n"
             f"Усього лотів: *{stock['total']}*\n"
             f"✅ Доступно: *{stock['lager']}*\n"
+            f"⚪️ Без статусу: *{stock.get('empty', 0)}*\n"
             f"🩶 Сірий: *{stock['grau']}*\n"
             f"💰 Продано: *{stock['verkauft']}*\n"
             f"🏎 Шини: {stock['reifen']} · 🔄 Комплекти: {stock['komplett']} · "
@@ -841,6 +841,8 @@ async def awaiting_text_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE) 
 
     if mode == "find":
         await _do_find(update.message, text)
+    elif mode == "disk_search":
+        await _do_disk_search(update.message, text)
     elif mode == "car":
         await _do_car(update.message, text)
     elif mode == "fitment":
@@ -884,6 +886,37 @@ async def _do_car(msg, query: str) -> None:
             InlineKeyboardButton("◀️ Меню",      callback_data="menu_back"),
         ]]),
     )
+
+
+async def _do_disk_search(msg, query: str) -> None:
+    """Єдина точка пошуку диска: ID, складські значення, параметри або авто."""
+    raw = query.strip()
+    if raw.isdigit():
+        from sheets import get_felgen_by_id
+        disk = get_felgen_by_id(raw.zfill(4))
+        if disk:
+            lines = [f"🔩 *Диск #{raw.zfill(4)}*"]
+            for label, key in (("Марка", "marke"), ("Модель", "modell"), ("Розмір", "grosse"),
+                               ("PCD", "pcd"), ("ET", "et"), ("Zoll", "zoll"),
+                               ("DIA", "dia"), ("Лунок", "loecher"), ("Ціна", "preis"), ("Статус", "status")):
+                if disk.get(key): lines.append(f"{label}: {disk[key]}")
+            result = "\n".join(lines)
+        else:
+            result = f"❌ Диск з ID {raw.zfill(4)} не знайдено."
+    elif parse_wheel_string(raw) and all(k in parse_wheel_string(raw) for k in ("pcd", "et", "zoll")):
+        parsed = parse_wheel_string(raw)
+        result = format_fitment_report(parsed["pcd"], parsed["et"], parsed["zoll"], parsed.get("dia"))
+    elif re.search(r"\b(?:golf|bmw|audi|octavia|mercedes|vw|skoda|ford|opel|seat|toyota|honda)\b", raw, re.I):
+        found, exact = search_by_car(raw)
+        result = format_car_search_report(raw, found, exact)
+    else:
+        found = search_tires(raw)
+        result = format_find_results(raw) if found else format_car_search_report(raw, *search_by_car(raw))
+    await msg.reply_text(result, parse_mode="Markdown", disable_web_page_preview=True,
+                         reply_markup=InlineKeyboardMarkup([[
+                             InlineKeyboardButton("🔩 Шукати ще", callback_data="menu_disks"),
+                             InlineKeyboardButton("◀️ Меню", callback_data="menu_back")
+                         ]]))
 
 
 async def _do_fitment(msg, raw: str) -> None:
@@ -1699,7 +1732,7 @@ async def _apply_vision_result(msg, ctx: ContextTypes.DEFAULT_TYPE, data: dict) 
         ctx.user_data["vision"] = data.get("reifen") or {}
         ctx.user_data["felge"]  = data.get("felge")  or {}
         summary  = format_komplett_summary(data)
-        keyboard = confirm_keyboard()
+        keyboard = confirm_keyboard(extra_row=season_choice_row(ctx.user_data["vision"]))
         await msg.reply_text(
             f"🔄 *Знайдено комплект:*\n\n{_meta_lines(ctx)}{summary}\n\n_Дані вірні?_",
             parse_mode="Markdown",
@@ -1709,12 +1742,27 @@ async def _apply_vision_result(msg, ctx: ContextTypes.DEFAULT_TYPE, data: dict) 
 
     ctx.user_data["vision"] = data
     summary  = format_tire_summary(data)
-    keyboard = confirm_keyboard()
+    keyboard = confirm_keyboard(extra_row=season_choice_row(data))
     await msg.reply_text(
         f"Знайдено:\n\n{_meta_lines(ctx)}{summary}\n\n_Дані вірні?_",
         parse_mode="Markdown",
         reply_markup=keyboard,
     )
+    return ADD_CONFIRM
+
+
+async def set_season_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    """Застосовує вибір користувача поверх необов'язкової AI-підказки."""
+    query = update.callback_query
+    await query.answer()
+    if not _is_allowed(update):
+        return ConversationHandler.END
+
+    value = query.data.removeprefix("season_set_")
+    if value not in {"Sommer", "Winter", "Ganzjahres"}:
+        return ADD_CONFIRM
+    ctx.user_data.setdefault("vision", {})["saison"] = value
+    await _show_summary_with_confirm(query, ctx)
     return ADD_CONFIRM
 
 
@@ -2170,7 +2218,11 @@ async def _show_summary_with_confirm(source, ctx: ContextTypes.DEFAULT_TYPE) -> 
         data    = ctx.user_data.get("vision", {})
         summary = format_tire_summary(data)
 
-    keyboard = confirm_keyboard("✅ Вірно", save_data="confirm_ok")
+    tire_data = ctx.user_data.get("vision", {})
+    keyboard = confirm_keyboard(
+        "✅ Вірно", save_data="confirm_ok",
+        extra_row=season_choice_row(tire_data) if item_type in ("reifen", "komplett") else None,
+    )
     text = f"Оновлено:\n\n{_meta_lines(ctx)}{summary}\n\n_Дані вірні?_"
     if hasattr(source, "edit_message_text"):
         await _safe_edit(source, text, parse_mode="Markdown", reply_markup=keyboard)
@@ -2274,13 +2326,19 @@ async def _check_duplicates_and_prompt(source, ctx: ContextTypes.DEFAULT_TYPE) -
 
     lines = [f"⚠️ *Знайшов схожі лоти* ({md_escape(marke)} {md_escape(size_full)}):\n"]
     for m in matches:
-        icon = "🟢" if m["status"] == "lager" else "🩶"
-        lines.append(f"{icon} #{md_escape(m['id'])} — {'активний' if m['status'] == 'lager' else 'сірий'}")
+        st = m.get("status") or ""
+        if st == "lager":
+            icon, label = "🟢", "доступно"
+        elif st == "grau":
+            icon, label = "🩶", "сірий"
+        else:
+            icon, label = "⚪️", "без статусу"
+        lines.append(f"{icon} #{md_escape(m['id'])} — {label}")
     lines.append("\n_Зробити НОВИЙ лот сірим (резерв, не рекламувати окремо)?_")
 
     keyboard = InlineKeyboardMarkup([[
         InlineKeyboardButton("🩶 Так, зробити сірим", callback_data="gray_yes"),
-        InlineKeyboardButton("✅ Ні, звичайний",       callback_data="gray_no"),
+        InlineKeyboardButton("⚪️ Ні, без статусу",   callback_data="gray_no"),
     ]])
     text = "\n".join(lines)
     if hasattr(source, "edit_message_text"):
@@ -2361,6 +2419,11 @@ def _persist_lot_photos(
 
 
 async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, force_status: str | None = None) -> int:
+    # Знімаємо pending одразу — повторний gray_/set_ клік після помилки
+    # не повинен знову викликати збереження з тим самим set_count
+    # (лог 2026-09-26: два Added tire 0140 через NameError на `band`).
+    ctx.user_data.pop("pending_set_count", None)
+
     item_type = ctx.user_data.get("item_type", "reifen")
     price     = ctx.user_data["price"]
     # Усі оригінали з прийому (1–4); fallback на перше photo_bytes
@@ -2489,7 +2552,10 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, for
     is_last_in_batch = not ctx.user_data.get("batch_queue")
     status_note = "\n🩶 Статус: *сірий* (резерв, не рекламувати окремо)" if force_status else ""
     price_note = ""
-    if band and band.get("estimated_target_price_eur") is not None:
+    # market_band кладеться в confirm_ok (оцінка); раніше тут був undefined `band`
+    # → NameError ПІСЛЯ запису в Sheets → юзер тиснув ще раз → дубль рядка (див. #0140).
+    band = ctx.user_data.get("market_band") or {}
+    if band.get("estimated_target_price_eur") is not None:
         try:
             p = float(str(price).replace(",", "."))
             lo = float(band["estimated_min_price_eur"])
@@ -2515,6 +2581,7 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, for
             f"🔹 Ціна: {price}€ | {set_count}x\n"
             f"{photo_line}"
             f"{status_note}{price_note}\n\n"
+            f"_Статус порожній — постав «Доступно» лише коли викладеш оголошення._\n"
             f"Перезняти галерею: /addphoto {saved_id}"
         ),
         parse_mode="Markdown",
@@ -3315,6 +3382,7 @@ def main() -> None:
             ADD_CONFIRM:    [
                 CallbackQueryHandler(add_confirm_callback,  pattern="^confirm_"),
                 CallbackQueryHandler(change_type_callback,  pattern="^type_"),
+                CallbackQueryHandler(set_season_callback,   pattern="^season_set_"),
             ],
             ADD_EDIT_FIELD: [MessageHandler(filters.TEXT & ~filters.COMMAND, add_edit_field)],
             ADD_EDIT_VALUE: [MessageHandler(filters.TEXT & ~filters.COMMAND, add_edit_value)],
@@ -3335,7 +3403,7 @@ def main() -> None:
             CommandHandler("menu",   cancel),
             CallbackQueryHandler(
                 cancel_via_menu,
-                pattern="^menu_(back|post|sticker|find|stock|car|fitment|info|value|acc|list)$",
+                pattern="^menu_(back|post|sticker|find|stock|car|fitment|disks|info|value|acc|list)$",
             ),
         ],
         name="add_tire",
@@ -3362,7 +3430,7 @@ def main() -> None:
             CommandHandler("menu",   cancel),
             CallbackQueryHandler(
                 cancel_via_menu,
-                pattern="^menu_(back|post|sticker|find|stock|car|fitment|info|value|acc|list)$",
+                pattern="^menu_(back|post|sticker|find|stock|car|fitment|disks|info|value|acc|list)$",
             ),
         ],
         name="add_gallery",
@@ -3388,7 +3456,7 @@ def main() -> None:
             CommandHandler("menu",   cancel),
             CallbackQueryHandler(
                 cancel_via_menu,
-                pattern="^menu_(back|post|sticker|find|stock|car|fitment|info|value|acc|list)$",
+                pattern="^menu_(back|post|sticker|find|stock|car|fitment|disks|info|value|acc|list)$",
             ),
         ],
         name="process_photos",
@@ -3420,7 +3488,7 @@ def main() -> None:
             CommandHandler("menu",   cancel),
             CallbackQueryHandler(
                 cancel_via_menu,
-                pattern="^menu_(back|post|sticker|find|stock|car|fitment|info|value|acc|list)$",
+                pattern="^menu_(back|post|sticker|find|stock|car|fitment|disks|info|value|acc|list)$",
             ),
         ],
         name="import_photos",
@@ -3437,7 +3505,7 @@ def main() -> None:
     # ── Глобальні callbacks (лише після conversations) ────────────────────────
     app.add_handler(CallbackQueryHandler(
         menu_callback,
-        pattern="^menu_(list|back|find|car|fitment|post|stock|sticker|info|value|acc)$",
+        pattern="^menu_(list|back|find|car|fitment|disks|post|stock|sticker|info|value|acc)$",
     ))
     app.add_handler(CallbackQueryHandler(info_callback,         pattern="^info_(notbot|nophoto|stats|top|needupdate)$"))
     app.add_handler(CallbackQueryHandler(print_callback,        pattern=r"^print_\d+$"))

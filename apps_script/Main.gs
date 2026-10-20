@@ -4,7 +4,7 @@
 
 function onEdit(e) {
  if (!e) return;
- var sheet     = e.source.getActiveSheet();
+ var sheet     = e.range.getSheet();
  var sheetName = sheet.getName();
  var range     = e.range;
  var row       = range.getRow();
@@ -68,12 +68,16 @@ function onEdit(e) {
    try { highlightPreisRow_(sheet, row); } catch (hlErr) {}
  }
 
- // ── 4. Автосинхронізація → Зведена_База / Шини_сайт ──
+ // ── 4. Оновлюємо сайт першим і незалежно від зведеної бази. ──
+ try {
+   if (typeof syncToWebsite === "function") syncToWebsite(true, e.source);
+ } catch (siteErr) {
+   console.error("Синхронізація Шини_сайт не вдалась: " + siteErr.message);
+ }
  try {
    if (typeof syncAllToUnified === "function") syncAllToUnified();
-   if (sheetName === SOURCE && typeof oneTimeSyncToWebsite === "function") oneTimeSyncToWebsite();
  } catch (err) {
-   console.error("Автосинхронізація не вдалась: " + err.message);
+   console.error("Синхронізація Зведена_База не вдалась: " + err.message);
  }
 }
 
@@ -217,8 +221,10 @@ function syncKomplettStatuses() {
  }
 
  function pickStatus(a, b) {
-   if (rank(a) >= rank(b)) return statusLabelUk(a || b || "lager");
-   return statusLabelUk(b || a || "lager");
+   // Обидва порожні → лишаємо порожнім (нульовий статус), не підставляємо «Доступно»
+   if (!String(a || "").trim() && !String(b || "").trim()) return "";
+   if (rank(a) >= rank(b)) return statusLabelUk(a || b);
+   return statusLabelUk(b || a);
  }
 
  // Tires: idKey → { row, status, rawId }
@@ -441,8 +447,16 @@ function archiveSold() {
 
 function archiveSoldAll() {
  archiveSold();
- if (typeof syncAllToUnified === "function")      syncAllToUnified();
- if (typeof oneTimeSyncToWebsite === "function")  oneTimeSyncToWebsite();
+ try {
+   if (typeof syncToWebsite === "function") syncToWebsite(true);
+ } catch (siteErr) {
+   console.error("Синхронізація Шини_сайт після архівації не вдалась: " + siteErr.message);
+ }
+ try {
+   if (typeof syncAllToUnified === "function") syncAllToUnified();
+ } catch (err) {
+   console.error("Синхронізація Зведена_База після архівації не вдалась: " + err.message);
+ }
 }
 
 // =============================================================================
@@ -466,6 +480,7 @@ function onOpen() {
  if (typeof oneTimeSyncToWebsite === "function") {
    menu.addItem("🌐 Оновити Шини_сайт", "oneTimeSyncToWebsite");
  }
+ menu.addItem("⏱ Увімкнути автооновлення сайту (5 хв)", "setupWebsiteSyncTrigger");
 
  menu.addToUi();
 }

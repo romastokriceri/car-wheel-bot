@@ -737,6 +737,11 @@ def generate_kleinanzeigen_post(item: dict) -> str:
     chosen = random.choice(variants)
     variant_label = "A" if chosen is variants[0] else "B"
     logger.info(f"Post generated: ID={item.get('id')} type={item_type} variant={variant_label}")
+    post_id = _fmt_id(item.get("id", ""))
+    if post_id.isdigit():
+        # Keep the inventory reference as a distinct final line for quick lookup.
+        chosen = re.sub(r"\n+\s*(?:ID\s*[:#]?\s*)?\d+\s*$", "", chosen, flags=re.IGNORECASE)
+        chosen = chosen.rstrip() + f"\n\nID: {post_id.zfill(3)}"
     return chosen
 
 

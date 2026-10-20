@@ -208,7 +208,7 @@ var SOURCE_SHEET_NAME = "Tires";
 
 var SITE_HEADERS = [
  "Status", "ID", "Marke", "Modell", "Größe", "Zoll",
- "Dot", "Saison", "Anzahl im Set", "Durchschnitt", "Preis"
+ "Dot", "Saison", "Anzahl im Set", "Durchschnitt", "Preis", "Typ"
 ];
 
 var PHOTOS_HEADER_ROW = 3;
