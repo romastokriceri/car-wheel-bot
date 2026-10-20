@@ -1437,6 +1437,7 @@ async def _do_expense(msg, raw: str) -> None:
 @auth
 async def add_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     ctx.user_data.clear()
+    ctx.user_data["_add_photo_lock"] = asyncio.Lock()
     text = (
         "📸 Надішли фото шини.\n"
         "Gemini Vision розпізнає дані автоматично.\n\n"
@@ -1449,8 +1450,10 @@ async def add_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         await _safe_edit(
             update.callback_query, text, parse_mode="Markdown", reply_markup=kb,
         )
+        ctx.user_data["add_photo_prompt_message_id"] = update.callback_query.message.message_id
     else:
-        await update.message.reply_text(text, parse_mode="Markdown", reply_markup=kb)
+        prompt = await update.message.reply_text(text, parse_mode="Markdown", reply_markup=kb)
+        ctx.user_data["add_photo_prompt_message_id"] = prompt.message_id
     return ADD_PHOTO
 
 
@@ -1635,7 +1638,7 @@ def analyze_keyboard(n: int) -> InlineKeyboardMarkup:
 async def _update_add_photo_prompt(update: Update, ctx: ContextTypes.DEFAULT_TYPE, n: int) -> None:
     """Показує лічильник фото в одному повідомленні, оновлюючи кнопку аналізу."""
     text = (
-        f"📸 *Фото отримано: {n}/4.*\n\n"
+        f"📸 *Фото отримано: {n}.*\n\n"
         "Надішли ще фото _(крупний план маркування — IS/ET, J, KBA)_ "
         "або натисни *Аналізувати* нижче.\n\n"
         "💡 _Дрібний текст краще видно, якщо надіслати фото як файл (Document)_"
@@ -1654,9 +1657,11 @@ async def _update_add_photo_prompt(update: Update, ctx: ContextTypes.DEFAULT_TYP
         except TgBadRequest as e:
             if "message is not modified" in str(e).lower():
                 return
-            logger.info("Не вдалось оновити лічильник фото, надсилаю нове повідомлення: %s", e)
+            logger.warning("Не вдалось оновити єдине повідомлення лічильника фото: %s", e)
+            return
         except Exception as e:
-            logger.warning("Не вдалось оновити повідомлення з лічильником фото: %s", e)
+            logger.warning("Не вдалось оновити єдине повідомлення лічильника фото: %s", e)
+            return
 
     msg = await update.effective_message.reply_text(
         text, parse_mode="Markdown", reply_markup=analyze_keyboard(n),
@@ -1714,18 +1719,18 @@ async def add_got_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         await update.message.reply_text("❌ Не вдалось прочитати фото. Спробуй ще раз.")
         return ADD_PHOTO
 
-    # photos_bytes — оригінали для Cloudinary (без змін)
-    # photos_vision — з підвищеним контрастом, тільки для Gemini Vision
-    raw: list[bytes] = ctx.user_data.setdefault("photos_bytes", [])
-    raw.append(photo_bytes)
-    if len(raw) == 1:
-        ctx.user_data["photo_bytes"] = photo_bytes  # перше фото → quick в Cloudinary
-
-    vis: list[bytes] = ctx.user_data.setdefault("photos_vision", [])
-    vis.append(await asyncio.to_thread(prepare_for_vision, photo_bytes))
-
-    n = len(raw)
-    await _update_add_photo_prompt(update, ctx, n)
+    vis_bytes = await asyncio.to_thread(prepare_for_vision, photo_bytes)
+    lock = ctx.user_data.setdefault("_add_photo_lock", asyncio.Lock())
+    async with lock:
+        # Media-group photos can arrive in quick succession. Serialize state
+        # updates so all of them edit the same prompt instead of sending copies.
+        raw: list[bytes] = ctx.user_data.setdefault("photos_bytes", [])
+        if len(raw) < 4:
+            raw.append(photo_bytes)
+            if len(raw) == 1:
+                ctx.user_data["photo_bytes"] = photo_bytes
+            ctx.user_data.setdefault("photos_vision", []).append(vis_bytes)
+        await _update_add_photo_prompt(update, ctx, len(raw))
     return ADD_PHOTO_WAIT
 
 
@@ -1739,14 +1744,14 @@ async def add_more_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         await update.message.reply_text("❌ Не вдалось прочитати фото. Спробуй ще раз.")
         return ADD_PHOTO_WAIT
 
-    raw: list[bytes] = ctx.user_data.setdefault("photos_bytes", [])
-    if len(raw) < 4:
-        raw.append(photo_bytes)
-        vis: list[bytes] = ctx.user_data.setdefault("photos_vision", [])
-        vis.append(await asyncio.to_thread(prepare_for_vision, photo_bytes))
-
-    n = len(raw)
-    await _update_add_photo_prompt(update, ctx, n)
+    vis_bytes = await asyncio.to_thread(prepare_for_vision, photo_bytes)
+    lock = ctx.user_data.setdefault("_add_photo_lock", asyncio.Lock())
+    async with lock:
+        raw: list[bytes] = ctx.user_data.setdefault("photos_bytes", [])
+        if len(raw) < 4:
+            raw.append(photo_bytes)
+            ctx.user_data.setdefault("photos_vision", []).append(vis_bytes)
+        await _update_add_photo_prompt(update, ctx, len(raw))
     return ADD_PHOTO_WAIT
 
 
@@ -2969,21 +2974,23 @@ async def _gallery_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE, raw_id:
     existing = photos_gallery_count(tire_id)
     ctx.user_data["gallery_id"]     = tire_id
     ctx.user_data["gallery_photos"] = []  # bytes; запис лише на /done (заміна старих)
+    ctx.user_data["_gallery_photo_lock"] = asyncio.Lock()
 
     warn = (
         f"_(зараз є {existing} фото — після /done їх замінять нові)_\n\n"
         if existing else
         "_(після /done збережу в галерею; ≤2 фото також як quick)_\n\n"
     )
-    await update.message.reply_text(
-        f"📸 Надсилай фото для *ID {tire_id}*\n"
-        f"{warn}"
-        f"Коли все — /done або «Завершити»",
+    prompt = await update.message.reply_text(
+        f"📸 *ID {tire_id} · фото: 0*\n"
+        f"Надсилай фото. Коли все — натисни «Завершити» або /done.\n\n"
+        f"{warn.strip()}",
         parse_mode="Markdown",
         reply_markup=InlineKeyboardMarkup([[
             InlineKeyboardButton("✅ Завершити", callback_data="done_gallery"),
         ]]),
     )
+    ctx.user_data["gallery_progress_message_id"] = prompt.message_id
     return GALLERY_WAIT
 
 
@@ -3021,15 +3028,32 @@ async def gallery_got_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> i
     else:
         tg_file = await msg.photo[-1].get_file()
     photo_bytes = bytes(await tg_file.download_as_bytearray())
-    photos: list[bytes] = ctx.user_data.setdefault("gallery_photos", [])
-    photos.append(photo_bytes)
-    n = len(photos)
-    await msg.reply_text(
-        f"📸 Фото {n} прийнято. Ще або «Завершити» — тоді заміню галерею.",
-        reply_markup=InlineKeyboardMarkup([[
-            InlineKeyboardButton("✅ Завершити", callback_data="done_gallery"),
-        ]]),
-    )
+    lock = ctx.user_data.setdefault("_gallery_photo_lock", asyncio.Lock())
+    async with lock:
+        photos: list[bytes] = ctx.user_data.setdefault("gallery_photos", [])
+        photos.append(photo_bytes)
+        n = len(photos)
+        progress_id = ctx.user_data.get("gallery_progress_message_id")
+        if progress_id:
+            try:
+                await ctx.bot.edit_message_text(
+                    chat_id=update.effective_chat.id,
+                    message_id=progress_id,
+                    text=(
+                        f"📸 *ID {tire_id} · фото: {n}*\n"
+                        "Надсилай ще або натисни «Завершити» (/done).\n"
+                        "_Після завершення заміню старі фото._"
+                    ),
+                    parse_mode="Markdown",
+                    reply_markup=InlineKeyboardMarkup([[
+                        InlineKeyboardButton("✅ Завершити", callback_data="done_gallery"),
+                    ]]),
+                )
+            except TgBadRequest as exc:
+                if "message is not modified" not in str(exc).lower():
+                    logger.warning("Не вдалось оновити лічильник галереї: %s", exc)
+            except Exception as exc:
+                logger.warning("Не вдалось оновити лічильник галереї: %s", exc)
     return GALLERY_WAIT
 
 
