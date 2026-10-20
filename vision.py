@@ -31,7 +31,7 @@ import io
 from typing import Any
 
 from openai import OpenAI, APIConnectionError, APITimeoutError, InternalServerError, RateLimitError
-from PIL import Image
+from PIL import Image, ImageOps
 
 from config import (OMNIROUTER_API_KEY, OMNIROUTER_BASE_URL, VISION_COLLAGE,
                     VISION_MODEL, VISION_PRO_MODEL, VISION_PARSE_MODEL)
@@ -150,6 +150,10 @@ _RESPONSE_SCHEMA = {
             "enum": ["card", "visual"],
             "description": "card — число на картці/біля стрілки; visual — окремі предмети пораховані на одному фото; null якщо кількість невідома.",
         },
+        "label_photo_indices": {
+            **_NULLABLE_STR,
+            "description": "Номери фото (від 1, у початковому порядку), на яких головним об'єктом є етикетка/картка/стікер і які не слід завантажувати в галерею товару. Формат '2,4'; null якщо таких фото немає.",
+        },
 
         # ── Поля для ДИСКА (type=felge) ───────────────────────────────────────
         "pcd": {
@@ -234,6 +238,11 @@ _PROMPT_VISION = """\
 Ти — технічний експерт з автомобільних дисків та шин.
 Тобі надано {n} фото одного і того ж колеса/шини з різних ракурсів{collage_note}.
 Зістав усі кадри разом і розкажи ВСЕ що бачиш.
+Нумеруй вихідні фото від 1 у порядку отримання. Якщо це колаж 2×2, індекси йдуть
+зліва направо, згори вниз. Окремо вкажи номери кадрів, де головний об'єкт —
+картка/етикетка/стікер, а не фото самого товару: такі кадри потрібні для OCR,
+але їх не треба завантажувати в галерею товару. Якщо етикетка лише невелика
+частина повноцінного фото товару — не позначай цей кадр.
 
 СПОЧАТКУ, перед аналізом самого диска/шини, перевір ОКРЕМИМ пунктом, чи є
 в кадрі:
@@ -248,9 +257,12 @@ _PROMPT_VISION = """\
 - Кількість: спершу шукай явне позначення на картці/бирці ("4 шт", "2x",
   "к-сть: 4"), особливо цифру біля намальованої стрілки. Не сплутай її з ID,
   розміром шини, DOT чи технічними числами. Якщо позначення немає, порахуй
-  окремі шини/диски лише коли весь набір одночасно чітко видно на одному кадрі.
+  окремі шини/диски, уважно переглянувши весь кадр від краю до краю. Якщо кадр
+  горизонтальний/панорамний, перевір усю ширину й порахуй кожне колесо окремо;
+  не вважай кілька коліс поруч одним колесом.
   Кілька ракурсів одного предмета — це одна шина, не складай кількість між фото.
-  Якщо предмети перекриті, фото обрізане або число сумнівне — кількість невідома.
+  Одне видиме колесо на фото означає кількість 2. Якщо точну кількість встановити
+  не можеш — поверни null.
 
 Далі проаналізуй сам диск/шину:
 
@@ -312,6 +324,7 @@ _PROMPT_PARSE = """\
 - id: ID з картки/бирки в кадрі, тільки цифри, null якщо картки не було
 - quantity: явна кількість на картці (включно з цифрою біля стрілки) або точний підрахунок повного набору в одному кадрі; одна позитивна ціла цифра, інакше null
 - quantity_source: "card" для позначки на картці/біля стрілки, "visual" для підрахунку на одному кадрі, null якщо quantity=null
+- label_photo_indices: індекси фото, де основний кадр — етикетка/картка/стікер, через кому (наприклад "2,4"); нумерація від 1 у початковому порядку, null якщо немає
 - profil_mm: тільки одне натуральне ціле число міліметрів; діапазони (наприклад 6-7) і десяткові значення не повертай, якщо точного цілого значення немає — null
 
 ТЕХНІЧНИЙ ОПИС:
@@ -531,6 +544,7 @@ def _post_process(data: dict, raw_markings: str) -> dict:
 
 def _enhance_for_ocr(image: Image.Image) -> Image.Image:
     """Мінімальний препроцесинг — тільки масштаб і конвертація."""
+    image = ImageOps.exif_transpose(image)
     if image.mode != "RGB":
         image = image.convert("RGB")
 
@@ -672,6 +686,16 @@ async def _run_pipeline(photos_raw: list[bytes], vision_model: str) -> dict:
 
     item_type = data.pop("type", "reifen")
 
+    raw_label_indices = data.get("label_photo_indices")
+    if isinstance(raw_label_indices, list):
+        label_tokens = [str(value) for value in raw_label_indices]
+    else:
+        label_tokens = re.findall(r"\d+", str(raw_label_indices or ""))
+    data["label_photo_indices"] = sorted({
+        int(token) for token in label_tokens
+        if token.isdigit() and 1 <= int(token) <= n_src
+    })
+
     # ── ID картки та кількість — нормалізуємо тут, до розгалуження за типом,
     #    бо стосуються всього фото-сету, а не конкретно шини чи диска ─────────
     raw_id = data.get("id")
@@ -690,7 +714,19 @@ async def _run_pipeline(photos_raw: list[bytes], vision_model: str) -> dict:
         data["quantity"] = None
         data["quantity_source"] = None
 
-    logger.info("Vision: id=%s quantity=%s (з картки/етикетки в кадрі)", data["id"], data["quantity"])
+    # Одне видиме колесо означає пару; невідома кількість — комплект із 4.
+    quantity = int(data["quantity"]) if data["quantity"] else None
+    source = data.get("quantity_source")
+    if quantity == 1 and source != "card":
+        data["quantity"] = "2"
+        data["quantity_source"] = "visual"
+    elif quantity in (1, 2) or (quantity and source == "card"):
+        data["quantity"] = str(quantity)
+    else:
+        data["quantity"] = "4"
+        data["quantity_source"] = None
+
+    logger.info("Vision: id=%s normalized quantity=%s (source=%s)", data["id"], data["quantity"], data.get("quantity_source"))
 
     if item_type == "felge":
         data["_type"] = "felge"
@@ -755,17 +791,6 @@ def _v(data: dict, key: str, fallback: str = "—") -> str:
     return text
 
 
-def _season_hint(data: dict) -> str:
-    """Коротка сезонна підказка лише для внутрішньої картки підтвердження."""
-    season = str(data.get("saison") or "").strip().lower()
-    label = {
-        "winter": "зима?",
-        "sommer": "лето?",
-        "ganzjahres": "всесезон?",
-    }.get(season)
-    return f"🤖 ИИ: {label}" if label else "🤖 ИИ: неясно"
-
-
 def format_tire_summary(data: dict) -> str:
     grosse    = _v(data, "grosse")
     felgentyp = data.get("felgentyp") or ""
@@ -777,7 +802,6 @@ def format_tire_summary(data: dict) -> str:
         f"🔹 Розмір:          *{size_str}*",
         f"🔹 DOT:             *{_v(data, 'dot')}*",
         f"🔹 Сезон:           *{_v(data, 'saison')}*",
-        _season_hint(data),
         f"🔹 Профіль:         *{_v(data, 'profil_mm')} мм*",
         f"🔹 Belastungsindex: *{_v(data, 'belastung')}*",
         f"🔹 Geschw.index:    *{_v(data, 'geschw')}*",
@@ -819,6 +843,5 @@ def format_komplett_summary(data: dict) -> str:
         f"  › DOT: *{_v(reifen, 'dot')}*  "
         f"Сезон: *{_v(reifen, 'saison')}*  "
         f"Профіль: *{_v(reifen, 'profil_mm')} мм*",
-        _season_hint(reifen),
     ]
     return "\n".join(lines)

@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import re
+import time
 from io import BytesIO
 from typing import Optional
 
@@ -66,6 +67,11 @@ from post_generator import generate_kleinanzeigen_post
 from sheets import add_tire, add_felgen, get_recent_tires, get_tire_by_id, get_felgen_by_id, search_tires, format_find_results, join_grosse, join_felgen_grosse
 from sheets import _get_sheet, get_next_id, update_tire_fields, find_size_brand_matches, set_status
 from sheets import get_stock_stats, add_expense, clear_stale_photo_folder_paths
+from season_model_db import get_known_model_season, record_model_season
+from valuation_retry_queue import (
+    enqueue_valuation_retry, get_valuation_retry,
+    mark_valuation_retry_failed, remove_valuation_retry,
+)
 from sticker_generator import StickerConfig, StickerGenerator
 from sticker_generator import Tire as StickerTire
 from valuation import (
@@ -413,20 +419,11 @@ def season_choice_row(data: dict) -> list[InlineKeyboardButton]:
 
 
 def _meta_lines(ctx: ContextTypes.DEFAULT_TYPE) -> str:
-    """Показує ID і його джерело, щоб OCR та ручне введення не плутались."""
+    """Показує кількість коліс перед рядком ID."""
     lines = []
     qty = ctx.user_data.get("detected_quantity")
     if qty:
-        source = ctx.user_data.get("detected_quantity_source")
-        if source == "visual":
-            evidence = "пораховано на фото"
-        elif source == "card":
-            evidence = "на картці/біля стрілки"
-        elif source == "manual":
-            evidence = "підтверджено вручну"
-        else:
-            evidence = "за фото"
-        lines.append(f"🔢 *Кількість: {qty} шт.* _({evidence})_")
+        lines.append(f"🔢 *Кількість коліс: {qty} шт.*")
 
     did = ctx.user_data.get("detected_id")
     if did:
@@ -958,6 +955,151 @@ async def _do_fitment(msg, raw: str) -> None:
     )
 
 
+async def _animate_valuation_status(status_msg, started_at: float) -> None:
+    """Показує прогрес під час пошуку comps і запиту до AI."""
+    phases = (
+        "🔎 Шукаю схожі товари",
+        "📦 Зіставляю кількість у комплектах",
+        "🏷 Перевіряю DOT і характеристики",
+        "🤖 Отримую оцінку AI",
+    )
+    index = 0
+    while True:
+        await asyncio.sleep(4)
+        elapsed = int(time.monotonic() - started_at)
+        dots = "." * (index % 3 + 1)
+        try:
+            await status_msg.edit_text(f"{phases[index % len(phases)]}{dots} · {elapsed} с")
+        except Exception as exc:
+            logger.debug("valuation progress edit failed: %s", exc)
+        index += 1
+
+
+async def _collect_valuation_results(item: dict, msg) -> tuple[dict, dict, bool, int | None]:
+    """Паралельно збирає оцінки, повертає швидко й ставить збій AI в локальну чергу."""
+    status_msg = await msg.reply_text("🔎 Шукаю схожі товари та рахую ціну...")
+    started_at = time.monotonic()
+    animation = asyncio.create_task(_animate_valuation_status(status_msg, started_at))
+    quick_task = asyncio.create_task(suggest_price_band_async(item))
+    ai_task = asyncio.create_task(value_item_async(item))
+    quick: dict = {}
+    valuation: dict = {}
+    ai_timed_out = False
+    retry_id = None
+    try:
+        done, pending = await asyncio.wait(
+            (quick_task, ai_task), timeout=20, return_when=asyncio.ALL_COMPLETED,
+        )
+        for task in pending:
+            task.cancel()
+
+        if quick_task in done:
+            try:
+                quick = quick_task.result()
+                if not isinstance(quick, dict):
+                    quick = {}
+            except Exception as exc:
+                logger.warning("valuation quick comps failed: %s", exc)
+        else:
+            logger.warning("valuation quick comps exceeded 20-second limit")
+
+        if ai_task in done:
+            try:
+                valuation = ai_task.result()
+                if not isinstance(valuation, dict):
+                    valuation = {}
+            except Exception as exc:
+                logger.warning("valuation AI failed: %s", exc)
+        else:
+            ai_timed_out = True
+            logger.warning("valuation AI exceeded 20-second limit")
+
+        if quick.get("estimated_target_price_eur") is not None:
+            await msg.reply_text(
+                format_quick_band(quick, item),
+                parse_mode="Markdown", disable_web_page_preview=True,
+            )
+        if not band_from_valuation(valuation):
+            retry_id = enqueue_valuation_retry(
+                item, msg.chat_id,
+                "AI timeout" if ai_timed_out else "AI returned no usable valuation",
+            )
+    finally:
+        for task in (quick_task, ai_task):
+            if not task.done():
+                task.cancel()
+        animation.cancel()
+        try:
+            await animation
+        except asyncio.CancelledError:
+            pass
+        try:
+            await status_msg.edit_text("✅ Пошук і розрахунок завершено.")
+        except Exception:
+            pass
+    return quick, valuation, ai_timed_out, retry_id
+
+
+async def valuation_retry_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    """Retries one persisted failed estimate with the same short timeout."""
+    query = update.callback_query
+    await query.answer()
+    if not _is_allowed(update):
+        return
+    try:
+        retry_id = int(query.data.removeprefix("valuation_retry_"))
+    except ValueError:
+        return
+    queued = get_valuation_retry(retry_id, query.message.chat_id)
+    if not queued:
+        await query.edit_message_text("Цей запит уже прибрано з черги.")
+        return
+
+    await query.edit_message_text("🔄 Повторюю AI-оцінку (ліміт 20 с)...")
+    try:
+        result = await asyncio.wait_for(value_item_async(queued["item"]), timeout=18)
+    except Exception as exc:
+        result = {}
+        error = str(exc) or type(exc).__name__
+    else:
+        error = "AI returned no usable valuation"
+
+    if band_from_valuation(result):
+        remove_valuation_retry(retry_id)
+        if ctx.user_data.pop("awaiting_valuation_retry_price", False):
+            target = (result.get("valuation_summary") or {}).get("estimated_target_price_eur")
+            if target is not None:
+                target_str = str(int(target))
+                ctx.user_data["suggested_price"] = target_str
+                await query.message.reply_text(
+                    f"💰 *AI-оцінка після повтору: {target_str}€* за весь лот. "
+                    "Прийняти або введи свою ціну:",
+                    parse_mode="Markdown",
+                    reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton(f"✅ Прийняти {target_str}€", callback_data="price_accept")],
+                        [InlineKeyboardButton("❌ Скасувати", callback_data="menu_back")],
+                    ]),
+                )
+                return ADD_PRICE
+        await query.message.reply_text(
+            format_valuation_summary(result), parse_mode="Markdown",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("◀️ Меню", callback_data="menu_back")]]),
+        )
+        return
+
+    mark_valuation_retry_failed(retry_id, error)
+    retry_in_add = bool(ctx.user_data.get("awaiting_valuation_retry_price"))
+    await query.message.reply_text(
+        f"⏱ AI поки не відповів. Запит #{retry_id} залишився в локальній черзі.",
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("🔁 Повторити пізніше", callback_data=f"valuation_retry_{retry_id}")],
+            [InlineKeyboardButton("❌ Скасувати", callback_data="menu_back")]
+            if retry_in_add else [InlineKeyboardButton("◀️ Меню", callback_data="menu_back")],
+        ]),
+    )
+    return ADD_PRICE if retry_in_add else None
+
+
 async def _do_value(msg, raw_id: str) -> None:
     tire_id = raw_id.strip().zfill(4)
     # Комплекти зберігають шину й диск під ОДНИМ ID у двох різних листах —
@@ -1000,29 +1142,35 @@ async def _do_value(msg, raw_id: str) -> None:
         "quantity":         (tire.get("set") if tire else None) or (felgen.get("set") if felgen else None) or 4,
     }
 
-    await msg.reply_text("⏳ Рахую оцінку...")
-    quick_task = asyncio.create_task(suggest_price_band_async(item))
-    gemini_task = asyncio.create_task(value_item_async(item))
-    quick = await quick_task
-    if quick.get("estimated_target_price_eur") is not None:
-        await msg.reply_text(
-            format_quick_band(quick, item),
-            parse_mode="Markdown",
-            disable_web_page_preview=True,
-        )
-    result = await gemini_task
+    quick, result, ai_timed_out, retry_id = await _collect_valuation_results(item, msg)
     # Оцінка лише в чат — у таблицю Markt_* / Preis не пишемо
     urls = market_search_urls(item)
-    summary = format_valuation_summary(result)
+    if result.get("valuation_summary", {}).get("estimated_target_price_eur") is None:
+        summary = "⏱ AI не відповів вчасно. " if ai_timed_out else "⚠️ AI-оцінка недоступна. "
+        if quick.get("estimated_target_price_eur") is not None:
+            summary += (
+                f"Швидкий орієнтир для {item['quantity']} шт.: "
+                f"*{quick['estimated_target_price_eur']} €* (ціна за весь лот)."
+            )
+        else:
+            summary += "Не вдалося отримати оцінку. Спробуй ще раз пізніше."
+    else:
+        summary = format_valuation_summary(result)
     summary += f"\n\n[KA пошук]({urls['kleinanzeigen']}) · [eBay sold]({urls['ebay']})"
+    result_buttons = []
+    if retry_id:
+        result_buttons.append([InlineKeyboardButton(
+            "🔁 Повторити AI пізніше", callback_data=f"valuation_retry_{retry_id}"
+        )])
+    result_buttons.append([
+        InlineKeyboardButton("💰 Ще раз", callback_data="menu_value"),
+        InlineKeyboardButton("◀️ Меню", callback_data="menu_back"),
+    ])
     await msg.reply_text(
         summary,
         parse_mode="Markdown",
         disable_web_page_preview=True,
-        reply_markup=InlineKeyboardMarkup([[
-            InlineKeyboardButton("💰 Ще раз", callback_data="menu_value"),
-            InlineKeyboardButton("◀️ Меню",   callback_data="menu_back"),
-        ]]),
+        reply_markup=InlineKeyboardMarkup(result_buttons),
     )
 
 
@@ -1426,6 +1574,7 @@ async def _advance_batch_or_finish(bot, chat_id: int, ctx: ContextTypes.DEFAULT_
     ctx.user_data["batch_queue"] = queue
     ctx.user_data["photo_bytes"]  = photo_bytes
     ctx.user_data["photos_bytes"] = [photo_bytes]
+    ctx.user_data["label_photo_indices"] = data.get("label_photo_indices") or []
 
     # Без цього ID/кількість не показувались на екрані підтвердження для
     # жодного лоту в пакеті, крім гілки "вже є в базі" нижче — той самий
@@ -1643,6 +1792,8 @@ async def analyze_now_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -
         )
         return ADD_PHOTO_WAIT
 
+    ctx.user_data["label_photo_indices"] = data.get("label_photo_indices") or []
+
     await query.edit_message_text("✅ Аналіз фото завершено.")
 
     # ── ID картки та кількість з етикетки — не залежать від типу товару,
@@ -1733,7 +1884,8 @@ async def add_id_match_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) 
             if updates:
                 update_tire_fields(tire_id, updates)
             photo_bytes = ctx.user_data.get("photo_bytes")
-            if photo_bytes:
+            label_photo = 1 in set(ctx.user_data.get("label_photo_indices") or [])
+            if photo_bytes and not label_photo:
                 idx = photos_gallery_count(tire_id) + 1
                 asyncio.create_task(
                     _upload_gallery_ka_background(
@@ -1749,10 +1901,11 @@ async def add_id_match_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) 
             return ConversationHandler.END
 
         fields_txt = ", ".join(updates.keys()) if updates else "(нових даних не було)"
+        photo_note = "🧾 Фото етикетки не зберігав." if label_photo else "📸 Фото додано в галерею."
         await query.message.reply_text(
             f"✅ Запис *#{tire_id}* оновлено.\n"
             f"Оновлені поля: {fields_txt}\n"
-            f"📸 Фото додано в галерею.",
+            f"{photo_note}",
             parse_mode="Markdown",
             reply_markup=main_menu_keyboard(),
         )
@@ -1760,6 +1913,30 @@ async def add_id_match_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) 
         return ConversationHandler.END
 
     return ADD_ID_MATCH
+
+
+async def _apply_known_model_season(vision: dict) -> dict:
+    """Підхоплює сезон, який користувач раніше підтвердив для тієї самої моделі."""
+    if not vision or (
+        vision.get("saison")
+        and vision.get("saison_confidence") == "high"
+        and vision.get("saison_evidence")
+    ):
+        return vision
+    brand, model = vision.get("marke"), vision.get("modell")
+    if not brand or not model:
+        return vision
+    try:
+        known_season = await asyncio.to_thread(get_known_model_season, brand, model)
+    except Exception as exc:
+        logger.warning("season memory lookup failed: %s", exc)
+        return vision
+    if known_season:
+        vision = dict(vision)
+        vision["saison"] = known_season
+        vision["saison_confidence"] = "medium"
+        vision["saison_evidence"] = "Сезон раніше підтверджено для цієї моделі."
+    return vision
 
 
 async def _apply_vision_result(msg, ctx: ContextTypes.DEFAULT_TYPE, data: dict) -> int:
@@ -1804,7 +1981,7 @@ async def _apply_vision_result(msg, ctx: ContextTypes.DEFAULT_TYPE, data: dict) 
         return ADD_CONFIRM
 
     if _type == "komplett":
-        ctx.user_data["vision"] = data.get("reifen") or {}
+        ctx.user_data["vision"] = await _apply_known_model_season(data.get("reifen") or {})
         ctx.user_data["felge"]  = data.get("felge")  or {}
         summary  = format_komplett_summary(data)
         keyboard = confirm_keyboard(extra_row=season_choice_row(ctx.user_data["vision"]))
@@ -1815,9 +1992,10 @@ async def _apply_vision_result(msg, ctx: ContextTypes.DEFAULT_TYPE, data: dict) 
         )
         return ADD_CONFIRM
 
-    ctx.user_data["vision"] = data
-    summary  = format_tire_summary(data)
-    keyboard = confirm_keyboard(extra_row=season_choice_row(data))
+    vision = await _apply_known_model_season(data)
+    ctx.user_data["vision"] = vision
+    summary  = format_tire_summary(vision)
+    keyboard = confirm_keyboard(extra_row=season_choice_row(vision))
     await msg.reply_text(
         f"Знайдено:\n\n{_meta_lines(ctx)}{summary}\n\n_Дані вірні?_",
         parse_mode="Markdown",
@@ -1836,7 +2014,8 @@ async def set_season_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) ->
     value = query.data.removeprefix("season_set_")
     if value not in {"Sommer", "Winter", "Ganzjahres"}:
         return ADD_CONFIRM
-    ctx.user_data.setdefault("vision", {})["saison"] = value
+    vision = ctx.user_data.setdefault("vision", {})
+    vision["saison"] = value
     await _show_summary_with_confirm(query, ctx)
     return ADD_CONFIRM
 
@@ -1867,15 +2046,7 @@ async def _start_add_valuation(source, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         await msg.reply_text("⏳ Рахую оцінку для підтвердженої кількості...")
 
     item = _build_valuation_item(ctx)
-    quick_task = asyncio.create_task(suggest_price_band_async(item))
-    gemini_task = asyncio.create_task(value_item_async(item))
-    quick = await quick_task
-    if quick.get("estimated_target_price_eur") is not None:
-        await msg.reply_text(
-            format_quick_band(quick, item) + "\n\n_Gemini уточнює по ринку KA/eBay…_",
-            parse_mode="Markdown", disable_web_page_preview=True,
-        )
-    valuation = await gemini_task
+    quick, valuation, ai_timed_out, retry_id = await _collect_valuation_results(item, msg)
     vs = valuation.get("valuation_summary") if valuation else None
     ctx.user_data["market_band"] = band_from_valuation(valuation) or quick
 
@@ -1898,26 +2069,34 @@ async def _start_add_valuation(source, ctx: ContextTypes.DEFAULT_TYPE) -> int:
             ]),
         )
     else:
+        if retry_id:
+            ctx.user_data["awaiting_valuation_retry_price"] = True
         qb = ctx.user_data.get("market_band") or quick
         if qb.get("estimated_target_price_eur") is not None:
             t = int(qb["estimated_target_price_eur"])
             ctx.user_data["suggested_price"] = str(t)
             await msg.reply_text(
-                f"💶 Gemini недоступний. Швидкий орієнтир для {item['quantity']} шт.: *{t}€* "
+                f"💶 {'Gemini не відповів вчасно' if ai_timed_out else 'Gemini недоступний'}. "
+                f"Швидкий орієнтир для {item['quantity']} шт.: *{t}€* "
                 f"({qb.get('estimated_min_price_eur')}–{qb.get('estimated_max_price_eur')}€).\n"
                 "_Ціна за весь лот._ Прийняти або введи свою ціну:",
                 parse_mode="Markdown",
                 reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton(f"✅ Прийняти {t}€", callback_data="price_accept")],
+                    *([[InlineKeyboardButton("🔁 Повторити AI пізніше", callback_data=f"valuation_retry_{retry_id}")]] if retry_id else []),
                     [InlineKeyboardButton("❌ Скасувати", callback_data="menu_back")],
                 ]),
             )
         else:
             await msg.reply_text(
-                f"💶 Автооцінка недоступна. Введи загальну ціну {label} для {item['quantity']} шт. "
+                f"💶 {'AI не відповів вчасно. ' if ai_timed_out else ''}Автооцінка недоступна. "
+                f"Введи загальну ціну {label} для {item['quantity']} шт. "
                 "(тільки число, наприклад: `140`)",
                 parse_mode="Markdown",
-                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("❌ Скасувати", callback_data="menu_back")]]),
+                reply_markup=InlineKeyboardMarkup([
+                    *([[InlineKeyboardButton("🔁 Повторити AI пізніше", callback_data=f"valuation_retry_{retry_id}")]] if retry_id else []),
+                    [InlineKeyboardButton("❌ Скасувати", callback_data="menu_back")],
+                ]),
             )
     return ADD_PRICE
 
@@ -1939,6 +2118,7 @@ async def add_confirm_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -
         ctx.user_data.pop("detected_id_source", None)
         ctx.user_data.pop("detected_quantity", None)
         ctx.user_data.pop("detected_quantity_source", None)
+        ctx.user_data.pop("label_photo_indices", None)
         ctx.user_data.pop("id_collision_ack", None)
         ctx.user_data.pop("id_match_ack",     None)
         ctx.user_data.pop("_pending_vision_data", None)
@@ -2500,6 +2680,18 @@ async def add_gray_confirm_callback(update: Update, ctx: ContextTypes.DEFAULT_TY
 #   komplett → шина в Tires (add_tire), диск в «Диски» (add_felgen), той самий ID
 #   reifen   → тільки в Tires (add_tire)
 
+def _product_photos_without_labels(ctx: ContextTypes.DEFAULT_TYPE, photos: list[bytes]) -> tuple[list[bytes], int]:
+    """Етикетки потрібні для OCR, але не потрапляють у товарну галерею."""
+    label_indices = set()
+    for value in ctx.user_data.get("label_photo_indices") or []:
+        try:
+            label_indices.add(int(value))
+        except (TypeError, ValueError):
+            continue
+    kept = [photo for index, photo in enumerate(photos, start=1) if index not in label_indices]
+    return kept, len(photos) - len(kept)
+
+
 def _persist_lot_photos(
     tire_id: str,
     photos: list[bytes],
@@ -2558,6 +2750,7 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, for
     intake_photos: list[bytes] = list(ctx.user_data.get("photos_bytes") or [])
     if not intake_photos and ctx.user_data.get("photo_bytes"):
         intake_photos = [ctx.user_data["photo_bytes"]]
+    intake_photos, skipped_label_photos = _product_photos_without_labels(ctx, intake_photos)
 
     if hasattr(source, "edit_message_text"):
         await source.edit_message_text("⏳ Зберігаю...")
@@ -2672,6 +2865,17 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, for
         ).strip()
         type_emoji = "🏎"
 
+    # Зберігаємо сезон моделі лише після підтвердження картки та успішного запису лота.
+    learned_tire = ctx.user_data.get("vision", {}) or {}
+    if item_type in ("reifen", "komplett") and learned_tire.get("marke") and learned_tire.get("modell") and learned_tire.get("saison"):
+        try:
+            await asyncio.to_thread(
+                record_model_season,
+                learned_tire["marke"], learned_tire["modell"], learned_tire["saison"],
+            )
+        except Exception as exc:
+            logger.warning("Не вдалося запам'ятати сезон моделі: %s", exc)
+
     if force_status:
         set_status(saved_id, force_status)
 
@@ -2700,6 +2904,8 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, for
         photo_line = f"📸 Quick + {g_n} у галереї (KA)"
     else:
         photo_line = f"📸 {g_n} фото в галереї (KA)" if g_n else "📸 Без фото"
+    if skipped_label_photos:
+        photo_line += f"\n🧾 Фото етикетки не збережено: {skipped_label_photos}"
 
     await bot.send_message(
         chat_id=chat_id,
@@ -3517,6 +3723,7 @@ def main() -> None:
             ADD_PRICE: [
                 MessageHandler(filters.TEXT & ~filters.COMMAND, add_price),
                 CallbackQueryHandler(add_price_accept_callback, pattern="^price_accept$"),
+                CallbackQueryHandler(valuation_retry_callback, pattern=r"^valuation_retry_\d+$"),
             ],
             ADD_SET: [
                 CallbackQueryHandler(add_set_callback, pattern="^set_"),
@@ -3635,6 +3842,7 @@ def main() -> None:
         menu_callback,
         pattern="^menu_(list|back|find|car|fitment|disks|post|stock|sticker|info|value|acc)$",
     ))
+    app.add_handler(CallbackQueryHandler(valuation_retry_callback, pattern=r"^valuation_retry_\d+$"))
     app.add_handler(CallbackQueryHandler(info_callback,         pattern="^info_(notbot|nophoto|stats|top|needupdate)$"))
     app.add_handler(CallbackQueryHandler(print_callback,        pattern=r"^print_\d+$"))
     app.add_handler(CallbackQueryHandler(post_nophoto_callback, pattern=r"^post_nophoto_"))

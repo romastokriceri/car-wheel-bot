@@ -60,7 +60,13 @@ from sheets import _get_sheet
 
 logger = logging.getLogger(__name__)
 
-_client = OpenAI(api_key=OMNIROUTER_API_KEY or "missing", base_url=OMNIROUTER_BASE_URL, timeout=90)
+# One short request; failed estimates are retained by the bot for manual retry.
+_client = OpenAI(
+    api_key=OMNIROUTER_API_KEY or "missing",
+    base_url=OMNIROUTER_BASE_URL,
+    timeout=15,
+    max_retries=0,
+)
 
 # Pro — оцінка вартості впливає на реальні гроші, а викликається нечасто
 # (по кнопці, не на кожне фото) — тож беремо якісну модель, не Flash.
@@ -86,7 +92,7 @@ A. Item data: rim_brand_model, rim_type, radius, pcd, tire_brand_model,
    quantity (number of tires/wheels in the lot).
 
 B. comparable_sales (optional array). Each item:
-   source, title, price_eur, set (number of items in that comparable lot),
+   source, title, price_eur, set (number of items in that comparable lot), dot_year,
    status ("sold"|"active_listing"), date, days_on_market, radius,
    condition_summary.
    Comps may come from the seller's own historical sales sheet or manually
@@ -98,6 +104,11 @@ B. comparable_sales (optional array). Each item:
    - All returned prices must be TOTALS for item.quantity. Normalize comp
      lot totals by their "set" count to compare unit value, then multiply by
      item.quantity. If quantity is missing, assume 4 and state that assumption.
+     For a 4-item target: one item is ×4, two items are ×2, and eight items
+     are ÷2. Never compare raw totals with different item counts.
+   - Prefer comparable lots of 4 when item.quantity is 4; otherwise prefer the
+     exact requested count. Prefer the same DOT manufacturing year; use other
+     years only when same-year examples are scarce and adjust for age.
    - Filter comps to same radius (+/-1) and similar tier where possible.
    - Discard outliers deviating >2 standard deviations from the comp median.
    - Take the median of remaining comps as the anchor price.
@@ -365,9 +376,41 @@ def _score_comp(item: dict, row_meta: dict) -> int:
     if is_s and rs and is_s == rs:
         score += 15
 
+    item_qty = _item_quantity(item.get("quantity"))
+    comp_qty = _item_quantity(row_meta.get("set"))
+    if item_qty and comp_qty and item_qty == comp_qty:
+        score += 25
+
+    item_year = _dot_year(item.get("dot_year"))
+    comp_year = _dot_year(row_meta.get("dot"))
+    if item_year and comp_year and item_year == comp_year:
+        score += 25
+
     if row_meta.get("is_sold"):
         score += 10
     return score
+
+
+def _item_quantity(value: Any) -> Optional[int]:
+    m = re.search(r"\d+", str(value or ""))
+    if not m:
+        return None
+    quantity = int(m.group(0))
+    return quantity if quantity > 0 else None
+
+
+def _dot_year(value: Any) -> Optional[int]:
+    """Повертає рік з DOT виду WWYY (2318) або звичайного року (2018)."""
+    digits = re.sub(r"\D", "", str(value or ""))
+    if len(digits) == 4:
+        first, last = int(digits[:2]), int(digits[2:])
+        if 1 <= first <= 53:
+            return 2000 + last
+        if digits.startswith("20"):
+            return int(digits)
+    if len(digits) == 2:
+        return 2000 + int(digits)
+    return None
 
 
 def get_comparable_sales(
@@ -430,6 +473,8 @@ def get_comparable_sales(
             "saison": cell(row, COL_SAISON),
             "size_norm": _norm_size(grosse, felgentyp),
             "is_sold": is_sold,
+            "set": cell(row, COL_SET),
+            "dot": cell(row, COL_DOT),
         }
         score = _score_comp(item, meta)
         if score < 0:
@@ -448,6 +493,7 @@ def get_comparable_sales(
             "season": meta["saison"],
             "size": meta["size_norm"],
             "set": cell(row, COL_SET),
+            "dot_year": _dot_year(cell(row, COL_DOT)),
             "tread_mm": cell(row, COL_DURCHSCHNITT),
             "condition_summary": cell(row, COL_COMMENT) or f"DOT {cell(row, COL_DOT)}",
             "_score": score,
@@ -642,7 +688,11 @@ def _build_user_message(item: dict, comparable_sales: list[dict]) -> str:
             "instruction": (
                 "Primary comps are from the seller's own sheet. "
                 "Also apply German KA / eBay Kleinanzeigen market knowledge "
-                "for the same size, brand tier, season and tread. "
+                "for the same size, brand tier, season, tread and DOT year. "
+                "Prefer lots of 4 for a 4-item target. If only single-item listings "
+                "from the same DOT year are available, multiply their unit price by 4; "
+                "for two-item lots multiply by 2, and for eight-item lots divide by 2. "
+                "Scale all comparable lot totals to item.quantity before estimating. "
                 "Use market_search_urls only as context of what a human would check."
             ),
         },
@@ -679,7 +729,7 @@ def value_item(
                 {"role": "system", "content": _SYSTEM_PROMPT + "\n\n" + _VALUATION_JSON_INSTRUCTION},
                 {"role": "user", "content": _build_user_message(item, comparable_sales)},
             ],
-            response_format={"type": "json_object"}, temperature=0.2, timeout=60,
+            response_format={"type": "json_object"}, temperature=0.2, timeout=15,
         )
         return json.loads(resp.choices[0].message.content or "{}")
     except json.JSONDecodeError as e:

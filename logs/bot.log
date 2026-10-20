@@ -297919,3 +297919,1095 @@ openai.NotFoundError: Error code: 404 - {'error': {'message': '[404]: This model
 2026-10-20 23:12:16,080 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
 2026-10-20 23:12:26,118 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
 2026-10-20 23:12:36,148 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:13:19,642 | INFO | __main__ | Підключаюсь до Telegram (спроба 1/5)...
+2026-10-20 23:13:19,806 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getMe "HTTP/1.1 200 OK"
+2026-10-20 23:13:19,927 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getMe "HTTP/1.1 200 OK"
+2026-10-20 23:13:19,928 | INFO | __main__ | ✅ CarWheel Bot started (@carwheel_tires_bot)
+2026-10-20 23:13:19,961 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/setChatMenuButton "HTTP/1.1 200 OK"
+2026-10-20 23:13:19,987 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/deleteWebhook "HTTP/1.1 200 OK"
+2026-10-20 23:13:19,990 | INFO | telegram.ext.Application | Application started
+2026-10-20 23:13:30,109 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:13:40,239 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:13:50,311 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:13:50,753 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:13:50,927 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:13:50,985 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:14:00,857 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:14:10,998 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:14:21,030 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:14:31,059 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:14:41,087 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:14:51,137 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:14:52,286 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:14:52,544 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:14:52,545 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:14:52,547 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:14:52,564 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:14:52,565 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:14:52,566 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:14:52,605 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:14:52,606 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:14:52,712 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1448.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:14:52,714 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1447.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:14:52,733 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1451.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:14:52,751 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1453.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:14:52,752 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1454.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:14:52,856 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1450.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:14:52,871 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1452.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:14:52,894 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1449.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:14:53,415 | INFO | image_processor | prepare_for_vision: 241KB → 286KB
+2026-10-20 23:14:53,501 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:14:53,549 | INFO | image_processor | prepare_for_vision: 180KB → 215KB
+2026-10-20 23:14:53,586 | INFO | image_processor | prepare_for_vision: 168KB → 236KB
+2026-10-20 23:14:53,731 | INFO | image_processor | prepare_for_vision: 166KB → 230KB
+2026-10-20 23:14:53,839 | INFO | image_processor | prepare_for_vision: 123KB → 139KB
+2026-10-20 23:14:53,878 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:14:53,888 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 400 Bad Request"
+2026-10-20 23:14:53,940 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:14:53,992 | INFO | image_processor | prepare_for_vision: 163KB → 198KB
+2026-10-20 23:14:53,994 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 400 Bad Request"
+2026-10-20 23:14:54,051 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:14:54,142 | INFO | image_processor | prepare_for_vision: 242KB → 308KB
+2026-10-20 23:14:54,193 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:14:54,366 | INFO | image_processor | prepare_for_vision: 268KB → 321KB
+2026-10-20 23:14:54,449 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:14:56,973 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:14:57,010 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:14:57,057 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:14:57,254 | INFO | vision | Vision: колаж з 4 фото → 1 зображення (gemini/gemini-3.8-flash)
+2026-10-20 23:14:58,333 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:14:59,613 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:15:00,872 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:15:02,134 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:15:03,487 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:15:04,844 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:15:06,122 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:15:07,111 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:15:07,383 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:15:08,635 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:15:09,879 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:15:11,130 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:15:12,380 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:15:13,627 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:15:14,877 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:15:16,162 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:15:17,230 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:15:17,281 | INFO | httpx | HTTP Request: POST https://omni.z4r91.pp.ua/v1/chat/completions "HTTP/1.1 200 OK"
+2026-10-20 23:15:17,300 | INFO | vision | === VISION RAW TEXT ===
+Ось детальний технічний звіт за наданими фотографіями:
+
+### 1. Первинна перевірка службових позначок
+* **Картка / бирка з ID:** Картки з ID не видно.
+* **Друкована етикетка (з коробки / наклейка з даними):** Відсутня (на бортовому кільці присутній лише маленький технологічний штрих-код).
+* **Кількість:** **2 шт.** (на загальному фото у лівому верхньому кадрі чітко видно дві шини: одна лежить, інша стоїть на ній; на протекторі нижньої шини нанесено жовту крейдову помітку).
+
+---
+
+### 2. Диски
+* **Диски відсутні** (на фото представлені виключно шини без дисків).
+
+---
+
+### 3. Шини
+* **Бренд:** **Pirelli** (назва лінійки Scorpion та напис бренду на нижній частині боковини).
+* **Модель:** **Scorpion Winter** (додаткові заводські маркування: **AO** — омологація Audi Original, **ELECT** — оптимізовано для електромобілів/гібридів, **STUDLESS** — фрикційна / «липучка»).
+* **Розмір:** **235/55 R19** (також продубльовано: `235/55 R 19`).
+* **Індекси навантаження та швидкості:** **101T** (101 = до 825 кг, T = до 190 км/год).
+* **DOT-код:** **4224** (повний код маркування прес-форми: `193 08651F 4224` — виготовлено на 42-му тижні 2024 року).
+* **Сезонність:**
+  * **Сезон:** Зима (winter)
+  * **Якість доказів (confidence):** High
+  * **Підстава (saison_evidence):** На боковині є прямий чіткий напис виробника **«WINTER»** і **«STUDLESS»**, а також піктограма 3PMSF (гора з трьома піками та сніжинкою) і маркування **M+S**.
+* **Залишок протектора (profil_mm):** `null` (вимірювач глибини відсутній, точне числове значення не вказано; візуально протектор майже новий).
+* **Додаткові коди та маркування:**
+  * `M+S`
+  * Піктограма `3PMSF` (сніжинка на фоні гори)
+  * Знаки офіційного затвердження (E-код / сертифікація): `A055247`
+  * Піктограма додаткової сертифікації у колі (знак шини).
+======================
+2026-10-20 23:15:17,424 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:15:18,706 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:15:19,957 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:15:21,216 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:15:22,476 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:15:23,760 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:15:24,520 | INFO | httpx | HTTP Request: POST https://omni.z4r91.pp.ua/v1/chat/completions "HTTP/1.1 200 OK"
+2026-10-20 23:15:24,522 | INFO | vision | === VISION JSON RESULT ===
+2026-10-20 23:15:24,522 | INFO | vision | STEP1 holes:    Диски відсутні на фото, це виключно шини. Усього нарахував: 0 отворів.
+2026-10-20 23:15:24,522 | INFO | vision | STEP2 markings: Диски відсутні. Маркування шини: 235/55 R19, 101T, Pirelli Scorpion Winter, AO, ELECT, STUDLESS, DOT 193 08651F 4224, M+S, 3PMSF, A055247.
+2026-10-20 23:15:24,522 | INFO | vision | STEP3 reason:   Товар є шиною без диска (type=reifen). Параметри диска (PCD, DIA, ET, zoll, locher) не застосовуються (null). Всі параметри шини зчитано з опису.
+2026-10-20 23:15:24,523 | INFO | vision | ==========================
+2026-10-20 23:15:24,523 | INFO | vision | Vision: id=None quantity=2 (з картки/етикетки в кадрі)
+2026-10-20 23:15:24,609 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:15:24,682 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:15:27,392 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:15:37,426 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:15:44,039 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:15:44,159 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:15:44,206 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:15:54,069 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:16:02,368 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:16:02,496 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:16:02,567 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:16:04,533 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:16:04,587 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:16:05,892 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:16:05,894 | INFO | __main__ | Edited [vision] 'profil_mm' → '6'
+2026-10-20 23:16:05,979 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:16:15,941 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:16:26,063 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:16:36,171 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:16:43,062 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:16:43,220 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:16:43,277 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:16:45,623 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:16:45,769 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:16:48,898 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:16:48,900 | INFO | __main__ | Edited [vision] 'belastung' → '103'
+2026-10-20 23:16:49,002 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:16:51,219 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:16:51,260 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:16:51,318 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:16:52,113 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:16:52,178 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:16:54,099 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:16:54,100 | INFO | __main__ | Edited [vision] 'geschw' → 'H'
+2026-10-20 23:16:54,161 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:16:56,213 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:16:56,251 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:16:56,303 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:16:58,935 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:16:59,010 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:16:59,076 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:17:00,525 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:17:09,088 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:17:19,209 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:17:29,244 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:17:39,273 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:17:49,307 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:17:59,351 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:18:00,473 | INFO | openai._base_client | Retrying request to /chat/completions in 0.472607 seconds
+2026-10-20 23:18:09,380 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:18:19,524 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:18:29,661 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:18:39,689 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:18:49,736 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:18:59,789 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:19:01,030 | INFO | openai._base_client | Retrying request to /chat/completions in 0.854436 seconds
+2026-10-20 23:19:09,818 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:19:19,850 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:19:29,977 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:19:40,012 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:19:50,042 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:20:00,185 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:20:01,978 | ERROR | valuation | value_item: помилка запиту до OmniRouter: Request timed out.
+Traceback (most recent call last):
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpx/_transports/default.py", line 101, in map_httpcore_exceptions
+    yield
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpx/_transports/default.py", line 250, in handle_request
+    resp = self._pool.handle_request(req)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_sync/connection_pool.py", line 256, in handle_request
+    raise exc from None
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_sync/connection_pool.py", line 236, in handle_request
+    response = connection.handle_request(
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_sync/connection.py", line 103, in handle_request
+    return self._connection.handle_request(request)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_sync/http11.py", line 136, in handle_request
+    raise exc
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_sync/http11.py", line 106, in handle_request
+    ) = self._receive_response_headers(**kwargs)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_sync/http11.py", line 177, in _receive_response_headers
+    event = self._receive_event(timeout=timeout)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_sync/http11.py", line 217, in _receive_event
+    data = self._network_stream.read(
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_backends/sync.py", line 128, in read
+    return self._sock.recv(max_bytes)
+  File "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/contextlib.py", line 135, in __exit__
+    self.gen.throw(type, value, traceback)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_exceptions.py", line 14, in map_exceptions
+    raise to_exc(exc) from exc
+httpcore.ReadTimeout: The read operation timed out
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/openai/_base_client.py", line 1065, in request
+    response = self._send_request(
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/openai/_client.py", line 483, in _send_request
+    response = self._send_with_auth_retry(request, stream=stream, **kwargs)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/openai/_client.py", line 461, in _send_with_auth_retry
+    response = super()._send_request(request, stream=stream, **kwargs)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/openai/_base_client.py", line 990, in _send_request
+    return self._client.send(request, stream=stream, **kwargs)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpx/_client.py", line 914, in send
+    response = self._send_handling_auth(
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpx/_client.py", line 942, in _send_handling_auth
+    response = self._send_handling_redirects(
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpx/_client.py", line 979, in _send_handling_redirects
+    response = self._send_single_request(request)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpx/_client.py", line 1014, in _send_single_request
+    response = transport.handle_request(request)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpx/_transports/default.py", line 250, in handle_request
+    resp = self._pool.handle_request(req)
+  File "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/contextlib.py", line 135, in __exit__
+    self.gen.throw(type, value, traceback)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpx/_transports/default.py", line 118, in map_httpcore_exceptions
+    raise mapped_exc(message) from exc
+httpx.ReadTimeout: The read operation timed out
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/roman/Desktop/carwheel-bot/app/valuation.py", line 676, in value_item
+    urls = market_search_urls(item)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/openai/_utils/_utils.py", line 298, in wrapper
+    return func(*args, **kwargs)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/openai/resources/chat/completions/completions.py", line 1284, in create
+    return self._post(
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/openai/_base_client.py", line 1360, in post
+    return cast(ResponseT, self.request(cast_to, opts, stream=stream, stream_cls=stream_cls))
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/openai/_base_client.py", line 1083, in request
+    raise APITimeoutError(request=request) from err
+openai.APITimeoutError: Request timed out.
+2026-10-20 23:20:02,309 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:20:10,215 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:20:20,256 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:20:30,282 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:20:33,995 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:20:35,403 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:20:35,468 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:20:38,694 | INFO | sheets | append row → Tires!A110 (first_data=3)
+2026-10-20 23:20:38,695 | INFO | sheets | Added tire 0142 | grosse='235/55' felgentyp='R19'
+2026-10-20 23:20:38,810 | INFO | image_processor | prepare_for_kleinanzeigen: 241KB → 402KB 1600x1200
+2026-10-20 23:20:40,326 | INFO | cloudinary_handler | Uploaded 0142_1 → https://res.cloudinary.com/dsy5k7snv/image/upload/v1792531239/tires/0142/0142_1.jpg
+2026-10-20 23:20:41,722 | INFO | photos_sheet | Photos sheet: added gallery for 0142 (index=1)
+2026-10-20 23:20:41,820 | INFO | image_processor | prepare_for_kleinanzeigen: 168KB → 254KB 1600x1200
+2026-10-20 23:20:42,418 | INFO | cloudinary_handler | Uploaded 0142_2 → https://res.cloudinary.com/dsy5k7snv/image/upload/v1792531242/tires/0142/0142_2.jpg
+2026-10-20 23:20:43,783 | INFO | photos_sheet | Photos sheet: added gallery for 0142 (index=2)
+2026-10-20 23:20:43,891 | INFO | image_processor | prepare_for_kleinanzeigen: 180KB → 303KB 1600x1200
+2026-10-20 23:20:44,730 | INFO | cloudinary_handler | Uploaded 0142_3 → https://res.cloudinary.com/dsy5k7snv/image/upload/v1792531244/tires/0142/0142_3.jpg
+2026-10-20 23:20:45,252 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:20:46,061 | INFO | photos_sheet | Photos sheet: added gallery for 0142 (index=3)
+2026-10-20 23:20:46,157 | INFO | image_processor | prepare_for_kleinanzeigen: 166KB → 240KB 1600x1200
+2026-10-20 23:20:47,371 | INFO | cloudinary_handler | Uploaded 0142_4 → https://res.cloudinary.com/dsy5k7snv/image/upload/v1792531246/tires/0142/0142_4.jpg
+2026-10-20 23:20:48,828 | INFO | photos_sheet | Photos sheet: added gallery for 0142 (index=4)
+2026-10-20 23:20:48,928 | INFO | image_processor | prepare_for_kleinanzeigen: 123KB → 218KB 1600x1200
+2026-10-20 23:20:49,591 | INFO | cloudinary_handler | Uploaded 0142_5 → https://res.cloudinary.com/dsy5k7snv/image/upload/v1792531249/tires/0142/0142_5.jpg
+2026-10-20 23:20:50,892 | INFO | photos_sheet | Photos sheet: added gallery for 0142 (index=5)
+2026-10-20 23:20:50,995 | INFO | image_processor | prepare_for_kleinanzeigen: 163KB → 276KB 1600x1200
+2026-10-20 23:20:52,015 | INFO | cloudinary_handler | Uploaded 0142_6 → https://res.cloudinary.com/dsy5k7snv/image/upload/v1792531251/tires/0142/0142_6.jpg
+2026-10-20 23:20:53,260 | INFO | photos_sheet | Photos sheet: added gallery for 0142 (index=6)
+2026-10-20 23:20:53,365 | INFO | image_processor | prepare_for_kleinanzeigen: 242KB → 372KB 1600x1200
+2026-10-20 23:20:54,372 | INFO | cloudinary_handler | Uploaded 0142_7 → https://res.cloudinary.com/dsy5k7snv/image/upload/v1792531253/tires/0142/0142_7.jpg
+2026-10-20 23:20:55,306 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:20:55,589 | INFO | photos_sheet | Photos sheet: added gallery for 0142 (index=7)
+2026-10-20 23:20:55,692 | INFO | image_processor | prepare_for_kleinanzeigen: 268KB → 378KB 1600x1200
+2026-10-20 23:20:56,711 | INFO | cloudinary_handler | Uploaded 0142_8 → https://res.cloudinary.com/dsy5k7snv/image/upload/v1792531256/tires/0142/0142_8.jpg
+2026-10-20 23:20:58,105 | INFO | photos_sheet | Photos sheet: added gallery for 0142 (index=8)
+2026-10-20 23:20:58,292 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:21:05,418 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:21:15,553 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:21:25,590 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:21:28,214 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:21:28,405 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:21:28,456 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:21:38,286 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:21:48,312 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:21:58,459 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:22:08,494 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:22:18,634 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:22:28,662 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:22:29,384 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:22:29,535 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:22:29,551 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:22:29,666 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:22:29,668 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1456.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:22:29,670 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:22:29,672 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:22:29,723 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:22:29,724 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:22:29,725 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:22:29,730 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1455.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:22:29,756 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1459.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:22:29,847 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1458.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:22:29,852 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1457.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:22:29,864 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1461.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:22:29,883 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1460.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:22:30,067 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1462.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:22:30,255 | INFO | image_processor | prepare_for_vision: 198KB → 245KB
+2026-10-20 23:22:30,694 | INFO | image_processor | prepare_for_vision: 87KB → 101KB
+2026-10-20 23:22:30,696 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:22:30,806 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:22:31,025 | INFO | image_processor | prepare_for_vision: 171KB → 203KB
+2026-10-20 23:22:31,107 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:22:31,234 | INFO | image_processor | prepare_for_vision: 207KB → 284KB
+2026-10-20 23:22:31,234 | INFO | image_processor | prepare_for_vision: 197KB → 236KB
+2026-10-20 23:22:31,285 | INFO | image_processor | prepare_for_vision: 240KB → 326KB
+2026-10-20 23:22:31,333 | INFO | image_processor | prepare_for_vision: 249KB → 321KB
+2026-10-20 23:22:31,414 | INFO | image_processor | prepare_for_vision: 242KB → 288KB
+2026-10-20 23:22:31,415 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:22:31,417 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 400 Bad Request"
+2026-10-20 23:22:31,422 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 400 Bad Request"
+2026-10-20 23:22:31,438 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 400 Bad Request"
+2026-10-20 23:22:31,468 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 400 Bad Request"
+2026-10-20 23:22:39,424 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:22:49,458 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:22:56,907 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:22:57,076 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:22:57,134 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:22:57,329 | INFO | vision | Vision: колаж з 4 фото → 1 зображення (gemini/gemini-3.8-flash)
+2026-10-20 23:22:58,390 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:22:59,661 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:00,931 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:02,180 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:03,509 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:04,762 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:06,122 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:06,938 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:23:07,381 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:08,640 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:09,896 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:11,151 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:12,416 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:13,670 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:14,923 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:16,171 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:16,991 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:23:17,426 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:18,673 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:19,925 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:21,210 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:22,463 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:23,460 | INFO | httpx | HTTP Request: POST https://omni.z4r91.pp.ua/v1/chat/completions "HTTP/1.1 200 OK"
+2026-10-20 23:23:23,463 | INFO | vision | === VISION RAW TEXT ===
+### 1. Попередня перевірка обов'язкових елементів
+
+* **Картка / бирка з ID:** картки з ID не видно (на внутрішньому борті в лівому верхньому кадрі є лише дрібний технічний штрихкод без явного ID).
+* **Друкована етикетка з технічними даними:** відсутня.
+* **Кількість:** у кадрі представлена **1 шина** (показана з різних ракурсів; диск відсутній, позначок про кількість комплекту на фото немає).
+
+---
+
+### 2. Диск
+* Диск відсутній (на фото лише ненадіта шина).
+
+---
+
+### 3. Аналіз шини
+
+* **Бренд:** Pirelli (чітко видно великий фірмовий логотип `PIRELLI` на верхньому лівому фото).
+* **Модель:** не вказана / не потрапила в ракурс зйомки.
+* **Типорозмір:** 205/60 R16
+* **Індекси навантаження та швидкості:** 96H (96 = до 710 кг, H = до 210 км/год).
+* **DOT-код:** на наданих ракурсах повного 4-значного DOT-коду з датою виробництва не видно.
+* **Інші маркування та коди схвалення:**
+  * `M+S` (Mud + Snow)
+  * Піктограма `3PMSF` (тригірський пік зі сніжинкою — чітко вибита на правому нижньому фото)
+  * `(E4) 024201 S2WR2`
+  * `022307`
+  * `CCC A086247`
+  * Індикатор зносу: позначка `TWI`
+* **Залишок протектора (profil_mm):** **6** мм (на вимірювачі глибини протектора індикатор чітко вказує на позначку 6 мм).
+
+---
+
+### 4. Визначення сезону
+
+* **Сезон (saison):** `null` (попередня підказка — зимова або всесезонна)
+* **Впевненість (confidence):** `low`
+* **Докази (saison_evidence):** На боковині чітко видно маркування M+S та символ 3PMSF (гора зі сніжинкою), проте прямих написів «WINTER» або «ALL SEASON» немає, а точну назву моделі не видно.
+======================
+2026-10-20 23:23:23,733 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:24,997 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:26,249 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:27,036 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:23:27,514 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:28,768 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:30,015 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:31,266 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:32,459 | INFO | httpx | HTTP Request: POST https://omni.z4r91.pp.ua/v1/chat/completions "HTTP/1.1 200 OK"
+2026-10-20 23:23:32,462 | INFO | vision | === VISION JSON RESULT ===
+2026-10-20 23:23:32,462 | INFO | vision | STEP1 holes:    Диск відсутній, на фото тільки шина. Усього нарахував: 0 отворів.
+2026-10-20 23:23:32,462 | INFO | vision | STEP2 markings: Диск відсутній. Маркування диска не видно.
+2026-10-20 23:23:32,462 | INFO | vision | STEP3 reason:   Надано лише шину (тип reifen). Диск відсутній, тому PCD, DIA, ET, Zoll, Locher встановлюються як null.
+2026-10-20 23:23:32,462 | INFO | vision | ==========================
+2026-10-20 23:23:32,462 | INFO | vision | Vision: id=None quantity=1 (з картки/етикетки в кадрі)
+2026-10-20 23:23:32,511 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:23:32,570 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:23:37,070 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:23:47,122 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:23:57,150 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:24:07,178 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:24:17,229 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:24:26,856 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:24:27,032 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:24:27,096 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:24:36,892 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:24:46,947 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:24:56,984 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:25:07,013 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:25:17,140 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:25:24,879 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:25:25,053 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:25:25,141 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:25:34,909 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:25:39,011 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:25:39,142 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:25:49,041 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:25:56,137 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:26:06,164 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:26:16,221 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:26:17,864 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:26:27,901 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:26:28,396 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:26:28,572 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:26:31,560 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:26:31,562 | INFO | __main__ | Edited [vision] 'dot' → '5019'
+2026-10-20 23:26:31,637 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:26:32,779 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:26:32,874 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:26:32,970 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:26:35,036 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:26:35,038 | INFO | __main__ | Edited ID вручну → '0143'
+2026-10-20 23:26:35,111 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:26:45,084 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:26:55,114 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:27:05,143 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:27:12,321 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:27:13,199 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:27:13,248 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:27:15,854 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:27:15,908 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:27:17,105 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:27:17,107 | INFO | __main__ | Edited [vision] 'modell' → 'Sottozero 3'
+2026-10-20 23:27:17,166 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:27:27,138 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:27:37,165 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:27:47,272 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:27:57,313 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:27:57,740 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:27:57,907 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:27:57,990 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:27:59,677 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:27:59,735 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:28:01,152 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:28:01,154 | INFO | __main__ | Edited [vision] 'profil_mm' → '5'
+2026-10-20 23:28:01,238 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:28:11,207 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:28:12,226 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:28:12,365 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:28:15,467 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:28:17,671 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:28:17,710 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:28:17,753 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:28:19,017 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:28:27,724 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:28:37,752 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:28:46,167 | INFO | httpx | HTTP Request: POST https://omni.z4r91.pp.ua/v1/chat/completions "HTTP/1.1 200 OK"
+2026-10-20 23:28:46,377 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:28:47,780 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:28:56,794 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:28:58,184 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:28:58,262 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:29:00,579 | INFO | sheets | append row → Tires!A111 (first_data=3)
+2026-10-20 23:29:00,579 | INFO | sheets | Added tire 0143 | grosse='205/60' felgentyp='R16'
+2026-10-20 23:29:00,692 | INFO | image_processor | prepare_for_kleinanzeigen: 198KB → 335KB 1600x1200
+2026-10-20 23:29:02,099 | INFO | cloudinary_handler | Uploaded 0143_1 → https://res.cloudinary.com/dsy5k7snv/image/upload/v1792531741/tires/0143/0143_1.jpg
+2026-10-20 23:29:03,429 | INFO | photos_sheet | Photos sheet: added gallery for 0143 (index=1)
+2026-10-20 23:29:03,531 | INFO | image_processor | prepare_for_kleinanzeigen: 87KB → 153KB 1600x1200
+2026-10-20 23:29:04,721 | INFO | cloudinary_handler | Uploaded 0143_2 → https://res.cloudinary.com/dsy5k7snv/image/upload/v1792531744/tires/0143/0143_2.jpg
+2026-10-20 23:29:06,008 | INFO | photos_sheet | Photos sheet: added gallery for 0143 (index=2)
+2026-10-20 23:29:06,116 | INFO | image_processor | prepare_for_kleinanzeigen: 171KB → 291KB 1600x1200
+2026-10-20 23:29:07,130 | INFO | cloudinary_handler | Uploaded 0143_3 → https://res.cloudinary.com/dsy5k7snv/image/upload/v1792531746/tires/0143/0143_3.jpg
+2026-10-20 23:29:08,053 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:29:08,611 | INFO | photos_sheet | Photos sheet: added gallery for 0143 (index=3)
+2026-10-20 23:29:08,715 | INFO | image_processor | prepare_for_kleinanzeigen: 207KB → 295KB 1600x1200
+2026-10-20 23:29:10,204 | INFO | cloudinary_handler | Uploaded 0143_4 → https://res.cloudinary.com/dsy5k7snv/image/upload/v1792531749/tires/0143/0143_4.jpg
+2026-10-20 23:29:11,468 | INFO | photos_sheet | Photos sheet: added gallery for 0143 (index=4)
+2026-10-20 23:29:11,575 | INFO | image_processor | prepare_for_kleinanzeigen: 240KB → 380KB 1600x1200
+2026-10-20 23:29:12,865 | INFO | cloudinary_handler | Uploaded 0143_5 → https://res.cloudinary.com/dsy5k7snv/image/upload/v1792531752/tires/0143/0143_5.jpg
+2026-10-20 23:29:14,733 | INFO | photos_sheet | Photos sheet: added gallery for 0143 (index=5)
+2026-10-20 23:29:14,841 | INFO | image_processor | prepare_for_kleinanzeigen: 197KB → 330KB 1600x1200
+2026-10-20 23:29:15,957 | INFO | cloudinary_handler | Uploaded 0143_6 → https://res.cloudinary.com/dsy5k7snv/image/upload/v1792531755/tires/0143/0143_6.jpg
+2026-10-20 23:29:17,246 | INFO | photos_sheet | Photos sheet: added gallery for 0143 (index=6)
+2026-10-20 23:29:17,351 | INFO | image_processor | prepare_for_kleinanzeigen: 249KB → 375KB 1600x1200
+2026-10-20 23:29:18,190 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:29:18,323 | INFO | cloudinary_handler | Uploaded 0143_7 → https://res.cloudinary.com/dsy5k7snv/image/upload/v1792531757/tires/0143/0143_7.jpg
+2026-10-20 23:29:20,341 | INFO | photos_sheet | Photos sheet: added gallery for 0143 (index=7)
+2026-10-20 23:29:20,450 | INFO | image_processor | prepare_for_kleinanzeigen: 242KB → 402KB 1600x1200
+2026-10-20 23:29:21,614 | INFO | cloudinary_handler | Uploaded 0143_8 → https://res.cloudinary.com/dsy5k7snv/image/upload/v1792531761/tires/0143/0143_8.jpg
+2026-10-20 23:29:22,912 | INFO | photos_sheet | Photos sheet: added gallery for 0143 (index=8)
+2026-10-20 23:29:23,048 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:29:28,228 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:29:38,365 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:29:48,503 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:29:58,639 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:30:08,668 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:30:18,696 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:30:28,746 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:30:38,782 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:30:48,920 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:30:51,889 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:30:52,030 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:30:52,076 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:31:01,925 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:31:11,954 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:31:21,997 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:31:32,138 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:31:42,181 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:31:52,223 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:32:02,270 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:32:12,309 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:32:22,357 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:32:32,388 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:32:34,961 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:32:35,487 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:32:35,490 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:32:35,498 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:32:35,593 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:32:35,594 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:32:35,599 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:32:35,600 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:32:35,601 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1463.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:32:35,602 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1464.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:32:35,637 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1465.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:32:35,651 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1467.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:32:35,652 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1468.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:32:35,654 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1469.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:32:35,674 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1466.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:32:35,792 | INFO | image_processor | prepare_for_vision: 88KB → 97KB
+2026-10-20 23:32:35,901 | INFO | image_processor | prepare_for_vision: 200KB → 237KB
+2026-10-20 23:32:36,199 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:32:36,202 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:32:36,385 | INFO | image_processor | prepare_for_vision: 188KB → 246KB
+2026-10-20 23:32:36,482 | INFO | image_processor | prepare_for_vision: 185KB → 256KB
+2026-10-20 23:32:36,505 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:32:36,532 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 400 Bad Request"
+2026-10-20 23:32:36,636 | INFO | image_processor | prepare_for_vision: 264KB → 317KB
+2026-10-20 23:32:36,754 | INFO | image_processor | prepare_for_vision: 221KB → 264KB
+2026-10-20 23:32:36,756 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:32:36,868 | INFO | image_processor | prepare_for_vision: 188KB → 226KB
+2026-10-20 23:32:36,869 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:32:36,992 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:32:38,755 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:32:38,858 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:32:38,954 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:32:39,144 | INFO | vision | Vision: колаж з 4 фото → 1 зображення (gemini/gemini-3.8-flash)
+2026-10-20 23:32:40,209 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:32:41,509 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:32:42,804 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:32:44,064 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:32:45,425 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:32:46,684 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:32:47,945 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:32:48,835 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:32:49,245 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:32:50,509 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:32:51,789 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:32:53,118 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:32:54,444 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:32:55,726 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:32:57,372 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:32:58,677 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:32:59,106 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:32:59,609 | INFO | httpx | HTTP Request: POST https://omni.z4r91.pp.ua/v1/chat/completions "HTTP/1.1 200 OK"
+2026-10-20 23:32:59,612 | INFO | vision | === VISION RAW TEXT ===
+**Попередня перевірка обов'язкових елементів:**
+- **Картка/бирка з ID:** картки з ID не видно.
+- **Друкована етикетка з тех. даними:** відсутня.
+- **Кількість:** невідома (на задньому плані кадру вгорі праворуч частково видно другу шину, але повний набір чітко не представлений).
+
+---
+
+### Аналіз шини:
+
+- **Диски:** у кадрі відсутні (демонструється тільки шина).
+- **Бренд:** Pirelli (чіткий логотип на фото внизу праворуч).
+- **Модель:** видно закінчення назви «...R 2» (внизу ліворуч) та фірмовий шрифт, найімовірніше — *Pirelli Scorpion Winter 2*.
+- **Розмір:** 235/60 R18 (великий та дублюючий напис угорі праворуч).
+- **Індекси навантаження та швидкості:** 107V (Extra Load / XL).
+- **DOT-код:** DOT 193 K3367N 3522 (виготовлена на 35-му тижні 2022 року).
+- **Додаткові маркування:** 
+  - `M+S`
+  - Піктограма `3PMSF` (тригірська вершина зі сніжинкою)
+  - `RADIAL TUBELESS`
+  - `EXTRA LOAD`
+- **Залишок протектора (profil_mm):** 7 (стрілка глибиноміра чітко вказує на поділку 7 мм).
+- **Сезон (попередня підказка):** winter
+  - **Впевненість (confidence):** medium
+  - **Підстава (saison_evidence):** Наявне маркування 3PMSF (гора зі сніжинкою) разом із M+S, а також видима частина моделі «...R 2» бренду Pirelli (ймовірно лінійка Scorpion Winter 2).
+======================
+2026-10-20 23:33:00,089 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:33:01,557 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:33:03,153 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:33:04,444 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:33:05,725 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:33:07,069 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:33:08,346 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:33:09,455 | INFO | httpx | HTTP Request: POST https://omni.z4r91.pp.ua/v1/chat/completions "HTTP/1.1 200 OK"
+2026-10-20 23:33:09,456 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:33:09,459 | INFO | vision | === VISION JSON RESULT ===
+2026-10-20 23:33:09,459 | INFO | vision | STEP1 holes:    Диск відсутній (демонструється тільки шина). Отвори відсутні.
+2026-10-20 23:33:09,459 | INFO | vision | STEP2 markings: Pirelli, ...R 2, 235/60 R18, 107V, DOT 193 K3367N 3522, M+S, 3PMSF, RADIAL TUBELESS, EXTRA LOAD
+2026-10-20 23:33:09,459 | INFO | vision | STEP3 reason:   У кадрі виключно шина, тип визначено як reifen. Параметри диска відсутні, тому locher, pcd, et, dia, zoll встановлені в null.
+2026-10-20 23:33:09,459 | INFO | vision | ==========================
+2026-10-20 23:33:09,459 | INFO | vision | Vision: id=None quantity=None (з картки/етикетки в кадрі)
+2026-10-20 23:33:09,761 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:33:09,987 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:33:19,577 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:33:29,825 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:33:39,875 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:33:50,394 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:34:00,434 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:34:10,468 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:34:20,502 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:34:30,534 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:34:40,660 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:34:50,708 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:35:00,744 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:35:10,796 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:35:20,835 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:35:30,938 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:35:40,973 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:35:49,151 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:35:49,306 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:35:49,369 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:35:59,183 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:36:00,019 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:36:00,021 | INFO | __main__ | Edited ID вручну → '0144'
+2026-10-20 23:36:00,178 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:36:10,155 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:36:20,190 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:36:30,226 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:36:40,391 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:36:50,522 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:37:00,550 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:37:10,675 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:37:20,709 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:37:30,735 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:37:31,668 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:37:31,930 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:37:32,035 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:37:33,511 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:37:33,572 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:37:36,626 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:37:36,627 | INFO | __main__ | Edited [vision] 'modell' → 'Scorpion Winter 3'
+2026-10-20 23:37:36,704 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:37:43,682 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:37:43,856 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:37:43,950 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:37:50,830 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:37:50,981 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:37:52,251 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:37:52,253 | INFO | __main__ | Edited [vision] 'profil_mm' → '5'
+2026-10-20 23:37:52,334 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:38:02,388 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:38:04,130 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:38:04,300 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:38:07,750 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:38:14,267 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:38:24,306 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:38:31,573 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:38:31,709 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:38:31,749 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:38:32,816 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:38:41,632 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:38:51,760 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:39:01,793 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:39:11,920 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:39:22,058 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:39:32,105 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:39:32,851 | INFO | openai._base_client | Retrying request to /chat/completions in 0.437474 seconds
+2026-10-20 23:39:42,131 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:39:52,244 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:40:02,272 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:40:12,299 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:40:22,324 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:40:32,356 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:40:33,410 | INFO | openai._base_client | Retrying request to /chat/completions in 0.952135 seconds
+2026-10-20 23:40:42,451 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:40:52,482 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:41:02,618 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:41:12,655 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:41:22,717 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:41:32,743 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:41:34,434 | ERROR | valuation | value_item: помилка запиту до OmniRouter: Request timed out.
+Traceback (most recent call last):
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpx/_transports/default.py", line 101, in map_httpcore_exceptions
+    yield
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpx/_transports/default.py", line 250, in handle_request
+    resp = self._pool.handle_request(req)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_sync/connection_pool.py", line 256, in handle_request
+    raise exc from None
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_sync/connection_pool.py", line 236, in handle_request
+    response = connection.handle_request(
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_sync/connection.py", line 103, in handle_request
+    return self._connection.handle_request(request)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_sync/http11.py", line 136, in handle_request
+    raise exc
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_sync/http11.py", line 106, in handle_request
+    ) = self._receive_response_headers(**kwargs)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_sync/http11.py", line 177, in _receive_response_headers
+    event = self._receive_event(timeout=timeout)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_sync/http11.py", line 217, in _receive_event
+    data = self._network_stream.read(
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_backends/sync.py", line 128, in read
+    return self._sock.recv(max_bytes)
+  File "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/contextlib.py", line 135, in __exit__
+    self.gen.throw(type, value, traceback)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_exceptions.py", line 14, in map_exceptions
+    raise to_exc(exc) from exc
+httpcore.ReadTimeout: The read operation timed out
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/openai/_base_client.py", line 1065, in request
+    response = self._send_request(
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/openai/_client.py", line 483, in _send_request
+    response = self._send_with_auth_retry(request, stream=stream, **kwargs)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/openai/_client.py", line 461, in _send_with_auth_retry
+    response = super()._send_request(request, stream=stream, **kwargs)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/openai/_base_client.py", line 990, in _send_request
+    return self._client.send(request, stream=stream, **kwargs)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpx/_client.py", line 914, in send
+    response = self._send_handling_auth(
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpx/_client.py", line 942, in _send_handling_auth
+    response = self._send_handling_redirects(
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpx/_client.py", line 979, in _send_handling_redirects
+    response = self._send_single_request(request)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpx/_client.py", line 1014, in _send_single_request
+    response = transport.handle_request(request)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpx/_transports/default.py", line 250, in handle_request
+    resp = self._pool.handle_request(req)
+  File "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/contextlib.py", line 135, in __exit__
+    self.gen.throw(type, value, traceback)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpx/_transports/default.py", line 118, in map_httpcore_exceptions
+    raise mapped_exc(message) from exc
+httpx.ReadTimeout: The read operation timed out
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/roman/Desktop/carwheel-bot/app/valuation.py", line 676, in value_item
+    urls = market_search_urls(item)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/openai/_utils/_utils.py", line 298, in wrapper
+    return func(*args, **kwargs)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/openai/resources/chat/completions/completions.py", line 1284, in create
+    return self._post(
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/openai/_base_client.py", line 1360, in post
+    return cast(ResponseT, self.request(cast_to, opts, stream=stream, stream_cls=stream_cls))
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/openai/_base_client.py", line 1083, in request
+    raise APITimeoutError(request=request) from err
+openai.APITimeoutError: Request timed out.
+2026-10-20 23:41:34,581 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:41:42,774 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:41:52,913 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:42:02,943 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:42:12,969 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:42:23,106 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:42:33,147 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:42:43,278 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:42:53,416 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:43:03,565 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:43:13,620 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:43:23,662 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:43:33,687 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:43:43,713 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:43:53,742 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:44:03,769 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:44:13,814 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:44:23,850 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:44:27,901 | INFO | __main__ | Підключаюсь до Telegram (спроба 1/5)...
+2026-10-20 23:44:28,014 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getMe "HTTP/1.1 200 OK"
+2026-10-20 23:44:28,127 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getMe "HTTP/1.1 200 OK"
+2026-10-20 23:44:28,129 | INFO | __main__ | ✅ CarWheel Bot started (@carwheel_tires_bot)
+2026-10-20 23:44:28,165 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/setChatMenuButton "HTTP/1.1 200 OK"
+2026-10-20 23:44:28,191 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/deleteWebhook "HTTP/1.1 200 OK"
+2026-10-20 23:44:28,193 | INFO | telegram.ext.Application | Application started
+2026-10-20 23:44:38,311 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:44:48,344 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:44:58,378 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:45:08,485 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:45:18,624 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:45:28,760 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:45:38,811 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:45:48,849 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:45:58,971 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:46:09,005 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:46:19,042 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:46:29,082 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:46:39,129 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:46:49,156 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:46:59,387 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:47:09,415 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:47:19,460 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:47:29,595 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:47:38,093 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:47:38,095 | INFO | telegram.ext.Application | Application is stopping. This might take a moment.
+2026-10-20 23:47:38,095 | INFO | telegram.ext.Application | Application.stop() complete
+2026-10-20 23:47:41,083 | INFO | __main__ | Підключаюсь до Telegram (спроба 1/5)...
+2026-10-20 23:47:41,188 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getMe "HTTP/1.1 200 OK"
+2026-10-20 23:47:41,303 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getMe "HTTP/1.1 200 OK"
+2026-10-20 23:47:41,305 | INFO | __main__ | ✅ CarWheel Bot started (@carwheel_tires_bot)
+2026-10-20 23:47:41,336 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/setChatMenuButton "HTTP/1.1 200 OK"
+2026-10-20 23:47:41,363 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/deleteWebhook "HTTP/1.1 200 OK"
+2026-10-20 23:47:41,366 | INFO | telegram.ext.Application | Application started
+2026-10-20 23:47:51,509 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:48:01,545 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:48:08,031 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:48:18,068 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:48:28,103 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:48:38,233 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:48:48,271 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:48:50,903 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:48:57,663 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:49:07,729 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:49:16,196 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:49:26,230 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:49:36,267 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:49:46,312 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:49:56,348 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:50:06,477 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:50:16,630 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:50:26,751 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:50:36,780 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:50:46,810 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:50:56,852 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:51:06,895 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:51:16,930 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:51:27,033 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:51:37,083 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:51:47,138 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:51:50,836 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:51:50,988 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:51:51,043 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:51:52,463 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:51:52,571 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:51:52,629 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:52:02,510 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:52:12,560 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:52:14,071 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:52:14,236 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:52:14,285 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1470.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:52:14,313 | INFO | image_processor | prepare_for_vision: 20KB → 22KB
+2026-10-20 23:52:14,386 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:52:16,767 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:52:16,813 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:52:16,860 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1467.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:52:16,897 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:52:16,903 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:52:16,905 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:52:16,911 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:52:16,922 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:52:16,936 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getFile "HTTP/1.1 200 OK"
+2026-10-20 23:52:16,949 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1465.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:52:16,950 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1466.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:52:16,954 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1469.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:52:16,958 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1464.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:52:16,962 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1468.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:52:17,020 | INFO | httpx | HTTP Request: GET https://api.telegram.org/file/bot7962565878%3AAAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/photos/file_1463.jpg "HTTP/1.1 200 OK"
+2026-10-20 23:52:17,085 | INFO | image_processor | prepare_for_vision: 264KB → 317KB
+2026-10-20 23:52:17,190 | INFO | image_processor | prepare_for_vision: 88KB → 97KB
+2026-10-20 23:52:17,194 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:52:17,253 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:52:17,312 | INFO | image_processor | prepare_for_vision: 188KB → 226KB
+2026-10-20 23:52:17,314 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:52:17,316 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:52:17,317 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 400 Bad Request"
+2026-10-20 23:52:17,361 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 400 Bad Request"
+2026-10-20 23:52:17,378 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 400 Bad Request"
+2026-10-20 23:52:26,870 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:52:36,964 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:52:42,708 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:52:42,867 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:52:42,908 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:52:43,088 | INFO | vision | Vision: колаж з 4 фото → 1 зображення (gemini/gemini-3.8-flash)
+2026-10-20 23:52:44,156 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:52:45,405 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:52:46,655 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:52:47,906 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:52:49,161 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:52:50,413 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:52:51,663 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:52:52,777 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:52:52,914 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:52:54,163 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:52:55,413 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:52:56,662 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:52:57,908 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:52:59,179 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:53:00,426 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:53:01,672 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:53:02,814 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:53:02,917 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:53:03,781 | INFO | httpx | HTTP Request: POST https://omni.z4r91.pp.ua/v1/chat/completions "HTTP/1.1 200 OK"
+2026-10-20 23:53:03,797 | INFO | vision | === VISION RAW TEXT ===
+Ось детальний технічний звіт за наданими фотографіями:
+
+### Кадри та службові позначки:
+* **Кадр 1 (верхній лівий):** Інформаційна картка / графічний блок з даними (не для галереї товару, містить технічні дані та ID).
+* **Кадр 2 (верхній правий):** Загальний вигляд стосу шин (ракурс товару).
+* **Кадр 3 (нижній лівий):** Замір залишкової глибини протектора глибиноміром.
+* **Кадр 4 (нижній правий):** Крупний план маркування на боковині шини.
+
+---
+
+### Попередній контроль (ID, етикетка, кількість):
+* **ID позиції:** знайдено на картці (кадр 1) — **0144** (зазначено: «#0144»).
+* **Технічна картка (кадр 1):**
+  * Марка: Pirelli
+  * Модель: Scorpion Winter 3 *(зверніть увагу: на самій шині вибито Scorpion Winter 2)*
+  * Розмір: 235/60 R18
+  * DOT: 3522
+  * Сезон: Winter
+  * Профіль: 5 мм
+  * Belastungsindex (індекс навантаження): 107
+  * Geschw.index (індекс швидкості): V
+* **Кількість:** **4 шт.** (у кадрі 2 чітко видно комплект: 3 шини лежать у стопці та 1 стоїть зверху).
+
+---
+
+### Аналіз шин:
+* **Бренд:** Pirelli
+* **Модель:** Scorpion Winter 2 (на кадрі 4 чітко вибито напис «WINTER 2 SCORPION™»; на картці кадр 1 помилково зазначено як Winter 3)
+* **Типорозмір:** 235/60 R18 (підтверджено карткою та написом на боковині в кадрі 2)
+* **Індекси навантаження та швидкості:** 107V
+* **DOT-код:** 3522 (з картки; на кадрі 4 видно фрагмент початку маркування «DOT 193...»)
+* **Сезонність:**
+  * **saison:** winter
+  * **confidence:** high
+  * **saison_evidence:** На боковині шини є прямий великий літерний напис «WINTER 2».
+* **Залишок протектора (profil_mm):** **5** (на глибиномірі в кадрі 3 стрілка показує рівно 5 мм, що також збігається з карткою).
+======================
+2026-10-20 23:53:04,165 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:53:05,413 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:53:06,657 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:53:07,904 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:53:09,151 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:53:10,407 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:53:11,653 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:53:12,861 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:53:12,901 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:53:12,994 | INFO | httpx | HTTP Request: POST https://omni.z4r91.pp.ua/v1/chat/completions "HTTP/1.1 200 OK"
+2026-10-20 23:53:12,996 | INFO | vision | === VISION JSON RESULT ===
+2026-10-20 23:53:12,996 | INFO | vision | STEP1 holes:    На фото зображені шини без дисків. Кріпильні отвори відсутні. Усього нарахував: 0 отворів.
+2026-10-20 23:53:12,996 | INFO | vision | STEP2 markings: Pirelli Scorpion Winter 2 235/60 R18 107V, DOT 3522. Маркування дисків відсутнє.
+2026-10-20 23:53:12,997 | INFO | vision | STEP3 reason:   Товар класифікується як reifen (тільки шини). Дисків немає, отвори, виліт, PCD, DIA не застосовуються і ставляться як null.
+2026-10-20 23:53:12,997 | INFO | vision | ==========================
+2026-10-20 23:53:12,997 | INFO | vision | Vision: id=0144 normalized quantity=4 (source=None)
+2026-10-20 23:53:13,109 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:53:16,893 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:53:20,974 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:53:21,144 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:53:21,240 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:53:23,102 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:53:23,151 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:53:27,195 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:53:27,198 | INFO | __main__ | Edited [vision] 'modell' → 'Scorpion Winter 3'
+2026-10-20 23:53:27,275 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:53:34,886 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:53:35,009 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:53:38,373 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:53:39,677 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:53:39,721 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/answerCallbackQuery "HTTP/1.1 200 OK"
+2026-10-20 23:53:39,766 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:53:39,811 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:53:43,887 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:53:47,933 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:53:49,719 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:53:51,985 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:53:55,987 | ERROR | valuation | value_item: помилка запиту до OmniRouter: Request timed out.
+Traceback (most recent call last):
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpx/_transports/default.py", line 101, in map_httpcore_exceptions
+    yield
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpx/_transports/default.py", line 250, in handle_request
+    resp = self._pool.handle_request(req)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_sync/connection_pool.py", line 256, in handle_request
+    raise exc from None
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_sync/connection_pool.py", line 236, in handle_request
+    response = connection.handle_request(
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_sync/connection.py", line 103, in handle_request
+    return self._connection.handle_request(request)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_sync/http11.py", line 136, in handle_request
+    raise exc
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_sync/http11.py", line 106, in handle_request
+    ) = self._receive_response_headers(**kwargs)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_sync/http11.py", line 177, in _receive_response_headers
+    event = self._receive_event(timeout=timeout)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_sync/http11.py", line 217, in _receive_event
+    data = self._network_stream.read(
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_backends/sync.py", line 128, in read
+    return self._sock.recv(max_bytes)
+  File "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/contextlib.py", line 135, in __exit__
+    self.gen.throw(type, value, traceback)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpcore/_exceptions.py", line 14, in map_exceptions
+    raise to_exc(exc) from exc
+httpcore.ReadTimeout: The read operation timed out
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/openai/_base_client.py", line 1065, in request
+    response = self._send_request(
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/openai/_client.py", line 483, in _send_request
+    response = self._send_with_auth_retry(request, stream=stream, **kwargs)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/openai/_client.py", line 461, in _send_with_auth_retry
+    response = super()._send_request(request, stream=stream, **kwargs)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/openai/_base_client.py", line 990, in _send_request
+    return self._client.send(request, stream=stream, **kwargs)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpx/_client.py", line 914, in send
+    response = self._send_handling_auth(
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpx/_client.py", line 942, in _send_handling_auth
+    response = self._send_handling_redirects(
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpx/_client.py", line 979, in _send_handling_redirects
+    response = self._send_single_request(request)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpx/_client.py", line 1014, in _send_single_request
+    response = transport.handle_request(request)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpx/_transports/default.py", line 250, in handle_request
+    resp = self._pool.handle_request(req)
+  File "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/contextlib.py", line 135, in __exit__
+    self.gen.throw(type, value, traceback)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/httpx/_transports/default.py", line 118, in map_httpcore_exceptions
+    raise mapped_exc(message) from exc
+httpx.ReadTimeout: The read operation timed out
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/roman/Desktop/carwheel-bot/app/valuation.py", line 726, in value_item
+    resp = _client.chat.completions.create(
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/openai/_utils/_utils.py", line 298, in wrapper
+    return func(*args, **kwargs)
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/openai/resources/chat/completions/completions.py", line 1284, in create
+    return self._post(
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/openai/_base_client.py", line 1360, in post
+    return cast(ResponseT, self.request(cast_to, opts, stream=stream, stream_cls=stream_cls))
+  File "/Users/roman/Desktop/carwheel-bot/.venv/lib/python3.9/site-packages/openai/_base_client.py", line 1083, in request
+    raise APITimeoutError(request=request) from err
+openai.APITimeoutError: Request timed out.
+2026-10-20 23:53:56,042 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:53:56,191 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:53:56,239 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/editMessageText "HTTP/1.1 200 OK"
+2026-10-20 23:53:56,288 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:53:59,770 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:54:09,803 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:54:10,658 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:54:11,980 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:54:12,037 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:54:15,314 | INFO | sheets | append row → Tires!A112 (first_data=3)
+2026-10-20 23:54:15,315 | INFO | sheets | Added tire 0144 | grosse='235/60' felgentyp='R18'
+2026-10-20 23:54:15,432 | INFO | image_processor | prepare_for_kleinanzeigen: 264KB → 442KB 1600x1200
+2026-10-20 23:54:16,838 | INFO | cloudinary_handler | Uploaded 0144_1 → https://res.cloudinary.com/dsy5k7snv/image/upload/v1792533256/tires/0144/0144_1.jpg
+2026-10-20 23:54:19,807 | INFO | photos_sheet | Photos sheet: added gallery for 0144 (index=1)
+2026-10-20 23:54:19,912 | INFO | image_processor | prepare_for_kleinanzeigen: 88KB → 157KB 1600x1200
+2026-10-20 23:54:20,496 | INFO | cloudinary_handler | Uploaded 0144_2 → https://res.cloudinary.com/dsy5k7snv/image/upload/v1792533260/tires/0144/0144_2.jpg
+2026-10-20 23:54:21,898 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:54:21,900 | INFO | photos_sheet | Photos sheet: added gallery for 0144 (index=2)
+2026-10-20 23:54:22,005 | INFO | image_processor | prepare_for_kleinanzeigen: 188KB → 315KB 1600x1200
+2026-10-20 23:54:23,711 | INFO | cloudinary_handler | Uploaded 0144_3 → https://res.cloudinary.com/dsy5k7snv/image/upload/v1792533262/tires/0144/0144_3.jpg
+2026-10-20 23:54:25,041 | INFO | photos_sheet | Photos sheet: added gallery for 0144 (index=3)
+2026-10-20 23:54:25,199 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/sendMessage "HTTP/1.1 200 OK"
+2026-10-20 23:54:31,315 | INFO | httpx | HTTP Request: POST https://api.telegram.org/bot7962565878:AAFhk8DRk5MUc9dCJTDWXkwpBnaEUPJoeok/getUpdates "HTTP/1.1 200 OK"
+2026-10-20 23:54:31,318 | INFO | telegram.ext.Application | Application is stopping. This might take a moment.
+2026-10-20 23:54:31,319 | INFO | telegram.ext.Application | Application.stop() complete
