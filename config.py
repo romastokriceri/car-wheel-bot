@@ -55,13 +55,28 @@ GOOGLE_CREDENTIALS_FILE = os.environ.get("GOOGLE_CREDENTIALS_FILE", "credentials
 FELGEN_SHEET_ID = os.environ.get("FELGEN_SHEET_ID", "") or GOOGLE_SHEETS_ID
 
 # ── AI ────────────────────────────────────────────────────────────────────────
-# OmniRouter OpenAI-compatible API (Gemini models remain selectable by model ID).
+# OmniRouter OpenAI-compatible API. Gemini API-key connections use the `gemini/`
+# provider namespace; `google/` may resolve to unrelated catalog providers.
 OMNIROUTER_API_KEY = os.environ.get("OMNIROUTER_API_KEY", "")
 OMNIROUTER_BASE_URL = os.environ.get("OMNIROUTER_BASE_URL", "https://omnirouter.li/v1").strip()
-VISION_MODEL = os.environ.get("VISION_MODEL", "google/gemini-2.5-flash").strip()
-VISION_PRO_MODEL = os.environ.get("VISION_PRO_MODEL", "google/gemini-2.5-pro").strip()
-VISION_PARSE_MODEL = os.environ.get("VISION_PARSE_MODEL", "google/gemini-2.5-flash").strip()
-VALUATION_MODEL = os.environ.get("VALUATION_MODEL", "google/gemini-2.5-pro").strip()
+VISION_MODEL = os.environ.get("VISION_MODEL", "gemini/gemini-3.8-flash").strip()
+VISION_PRO_MODEL = os.environ.get("VISION_PRO_MODEL", "gemini/gemini-3.1-pro-preview").strip()
+VISION_PARSE_MODEL = os.environ.get("VISION_PARSE_MODEL", "gemini/gemini-3.8-flash").strip()
+VALUATION_MODEL = os.environ.get("VALUATION_MODEL", "gemini/gemini-3.1-pro-preview").strip()
+# Older setup notes used `google/…`, and Gemini 2.5 is now access-limited for
+# new API users. Migrate the former defaults so an existing local .env works.
+def _normalize_gemini_model(model: str) -> str:
+    if model.startswith("google/gemini-"):
+        model = "gemini/" + model[len("google/"):]
+    return {
+        "gemini/gemini-2.5-flash": "gemini/gemini-3.8-flash",
+        "gemini/gemini-2.5-pro": "gemini/gemini-3.1-pro-preview",
+    }.get(model, model)
+
+VISION_MODEL = _normalize_gemini_model(VISION_MODEL)
+VISION_PRO_MODEL = _normalize_gemini_model(VISION_PRO_MODEL)
+VISION_PARSE_MODEL = _normalize_gemini_model(VISION_PARSE_MODEL)
+VALUATION_MODEL = _normalize_gemini_model(VALUATION_MODEL)
 ANTHROPIC_API_KEY = os.environ["ANTHROPIC_API_KEY"]
 # 2+ фото → один колаж у Flash (1 картинка в білінг). Pro лишає окремі кадри.
 VISION_COLLAGE = os.environ.get("VISION_COLLAGE", "1").strip().lower() not in (
@@ -93,11 +108,6 @@ COL_CLIENT       = 18  # R  — Client
 COL_VERKAUF_DAT  = 19  # S  — Verkaufsdatum
 COL_EINKAUF_DAT  = 20  # T  — Einkaufsdatum
 COL_PHOTO        = 21  # U  — Notiz (колишній Photo_Folder; шлях більше не пишемо)
-# Ринковий діапазон (AI на «Вірно» або легкий парсер у фоні). Заголовки за іменем.
-COL_MARKT_MIN    = 22  # V  — Markt_min
-COL_MARKT_ZIEL   = 23  # W  — Markt_ziel
-COL_MARKT_MAX    = 24  # X  — Markt_max
-COL_MARKT_SRC    = 25  # Y  — Markt_src (gemini / formula / hybrid)
 
 # Tires / Диски: рядок 1 — службовий (НЕ чіпати), рядок 2 — заголовки, дані з 3-го.
 # Раніше append міг записати лот у рядок 1, якщо get_all_values() повертав [].

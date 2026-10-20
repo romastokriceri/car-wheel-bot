@@ -1,5 +1,5 @@
 // =============================================================================
-//  Main.gs — onEdit / onOpen / архів / меню / ціни Tires↔Диски / Markt
+//  Main.gs — onEdit / onOpen / архів / меню / ціни Tires↔Диски
 // =============================================================================
 
 function onEdit(e) {
@@ -56,16 +56,6 @@ function onEdit(e) {
    var curEinkauf = sheet.getRange(row, T_EINKAUF + 1).getValue();
    var curVerkauf = sheet.getRange(row, T_VERKAUF + 1).getValue();
    syncDiskPricesFromTires(tId, curEinkauf, curVerkauf);
- }
-
- // ── 3b. Підсвітка Preis: лише червоний, якщо вище Markt_max ──
- if (sheetName === SOURCE && (
-     col === (T_VERKAUF + 1) ||
-     col === (T_MARKT_MIN + 1) ||
-     col === (T_MARKT_ZIEL + 1) ||
-     col === (T_MARKT_MAX + 1)
- )) {
-   try { highlightPreisRow_(sheet, row); } catch (hlErr) {}
  }
 
  // ── 4. Оновлюємо сайт першим і незалежно від зведеної бази. ──
@@ -470,8 +460,6 @@ function onOpen() {
    .addItem("💶 Синхронізувати ціни (Tires → Диски)", "syncAllDiskPricesFromTires")
    .addItem("🔗 Синхронізувати статуси комплектів", "syncKomplettStatuses")
    .addItem("📒 Створити аркуш Бухгалтерія", "ensureAccountingSheet")
-   .addItem("🔴 Червоний Preis якщо вище ринку", "preisMarktHighlight")
-   .addItem("📐 Заповнити Markt_* (формула, без AI)", "marktBandsAuffuellenFormula")
    .addItem("🎨 Перефарбувати статуси (сірий/продано…)", "colorAllStatusRows");
 
  if (typeof syncAllToUnified === "function") {
@@ -485,59 +473,3 @@ function onOpen() {
  menu.addToUi();
 }
 
-function preisMarktHighlight() {
- ensureMarktHeaders_();
- var ss = SpreadsheetApp.getActiveSpreadsheet();
- var sheet = ss.getSheetByName(SOURCE);
- if (!sheet || sheet.getLastRow() < 3) {
-   SpreadsheetApp.getUi().alert("Немає даних у Tires.");
-   return;
- }
- var last = sheet.getLastRow();
- for (var r = 3; r <= last; r++) {
-   highlightPreisRow_(sheet, r);
- }
- SpreadsheetApp.getUi().alert(
-   "Готово: червоним лише Preis > Markt_max (" + (last - 2) + " рядків). Інші ціни не чіпав."
- );
-}
-
-/**
- * Меню: для активних лотів без Markt_* — проста формула по радіусу
- * (без Gemini, щоб не навантажувати бот). Потім підсвітка.
- */
-function marktBandsAuffuellenFormula() {
- ensureMarktHeaders_();
- var ss = SpreadsheetApp.getActiveSpreadsheet();
- var sheet = ss.getSheetByName(SOURCE);
- if (!sheet || sheet.getLastRow() < 3) return;
-
- var baseByR = {15: 100, 16: 160, 17: 250, 18: 380, 19: 550, 20: 650};
- var last = sheet.getLastRow();
- var filled = 0;
- for (var r = 3; r <= last; r++) {
-   var status = String(sheet.getRange(r, T_STATUS + 1).getValue() || "").toLowerCase();
-   if (isSoldStatus(status)) continue;
-   var hasZiel = parsePrice(sheet.getRange(r, T_MARKT_ZIEL + 1).getValue()) > 0;
-   if (hasZiel) continue;
-
-   var zoll = String(sheet.getRange(r, T_ZOLL + 1).getValue() || "");
-   var grosse = String(sheet.getRange(r, T_GROSSE + 1).getValue() || "");
-   var m = (zoll + " " + grosse).toUpperCase().match(/R\s*(\d{2})/);
-   if (!m) continue;
-   var radius = parseInt(m[1], 10);
-   var base = baseByR[radius] || 200;
-   var marke = String(sheet.getRange(r, T_MARKE + 1).getValue() || "").toLowerCase();
-   var mult = 1.0;
-   if (/michelin|continental|pirelli|goodyear|bridgestone/.test(marke)) mult = 1.2;
-   else if (/triangle|linglong|wanli|goodride|imperial/.test(marke)) mult = 0.8;
-   var ziel = Math.round(base * mult);
-   sheet.getRange(r, T_MARKT_MIN + 1).setValue(Math.round(ziel * 0.85));
-   sheet.getRange(r, T_MARKT_ZIEL + 1).setValue(ziel);
-   sheet.getRange(r, T_MARKT_MAX + 1).setValue(Math.round(ziel * 1.15));
-   sheet.getRange(r, T_MARKT_SRC + 1).setValue("formula");
-   filled++;
- }
- preisMarktHighlight();
- SpreadsheetApp.getUi().alert("Заповнено формулою: " + filled + " рядків (без AI).");
-}

@@ -1,5 +1,5 @@
 // =============================================================================
-//  Helper.gs — спільні утиліти (статуси, дати, ціни, архів, Markt підсвітка)
+//  Helper.gs — спільні утиліти (статуси, дати, ціни, архів)
 // =============================================================================
 
 function canonStatus(raw) {
@@ -300,37 +300,3 @@ function readArchiveRows(sheet, typeTag) {
  return result;
 }
 
-function ensureMarktHeaders_() {
- var ss = SpreadsheetApp.getActiveSpreadsheet();
- var sheet = ss.getSheetByName(SOURCE);
- if (!sheet) return;
- var headers = [
-   [T_MARKT_MIN + 1, "Markt_min"],
-   [T_MARKT_ZIEL + 1, "Markt_ziel"],
-   [T_MARKT_MAX + 1, "Markt_max"],
-   [T_MARKT_SRC + 1, "Markt_src"]
- ];
- for (var i = 0; i < headers.length; i++) {
-   var col = headers[i][0];
-   var name = headers[i][1];
-   var cell = sheet.getRange(1, col);
-   if (!String(cell.getValue() || "").trim()) cell.setValue(name);
- }
-}
-
-/**
- * Підсвітка Preis vs Markt_*: лише червоний текст, якщо Preis > Markt_max.
- * Не ставить зелений/жовтий/bold і не чіпає клітинку, якщо вже в нормі
- * або користувач уже виставив свій колір/ціну в межах ринку.
- */
-function highlightPreisRow_(sheet, row) {
-  var cell = sheet.getRange(row, T_VERKAUF + 1);
-  var preis = parsePrice(cell.getValue());
-  var lo = parsePrice(sheet.getRange(row, T_MARKT_MIN + 1).getValue());
-  var hi = parsePrice(sheet.getRange(row, T_MARKT_MAX + 1).getValue());
-  if (!(hi > 0) || !(preis > 0)) return;
-  if (preis > hi) {
-    cell.setFontColor(MARKT_FG_HIGH);
-  }
-  // Якщо ціна в межах або нижче max — нічого не змінюємо (ручні правки лишаються).
-}

@@ -2,9 +2,9 @@
 vision.py — Аналізатор коліс/шин через Gemini-моделі в OmniRouter.
 
 Архітектура (3 етапи):
-  Етап 1 — gemini-2.5-flash читає 1–4 зображення і описує все у вільному тексті
+  Етап 1 — Gemini Flash читає 1–4 зображення і описує все у вільному тексті
             (без response_schema — модель не перестраховується і не ставить null)
-  Етап 2 — gemini-2.5-flash парсить текст у JSON за схемою
+  Етап 2 — Gemini Flash парсить текст у JSON за схемою
             (без зображення — швидко, точно, без таймаутів)
   Етап 3 — Python-валідатор + wheel_database lookup:
             • виправляє ET/IS regex
@@ -17,7 +17,7 @@ vision.py — Аналізатор коліс/шин через Gemini-моде�
   після повторів — результат Етапу 1 НЕ викидається: спрацьовує regex-фолбек,
   який витягує ET/PCD/locher/zoll прямо з вільного тексту.
 
-  analyze_tire_photo_pro() — те саме але через gemini-2.5-pro (повільно, зате точно).
+  analyze_tire_photo_pro() — те саме через модель вищої якості (повільніше, зате точніше).
   Викликається вручну через кнопку "🧠 Передумати Pro" в боті.
 """
 
@@ -124,7 +124,7 @@ _RESPONSE_SCHEMA = {
             **_NULLABLE_STR,
             "description": "Коротко назви тільки видимі ознаки, що підтримують підказку або не дозволяють визначити сезон (напр. 'чітко видно ALL SEASON', 'видно 3PMSF, але це не розрізняє зимову та всесезонну').",
         },
-        "profil_mm": {**_NULLABLE_STR, "description": "Залишок протектора в мм (якщо видно на глибиномірі або індикаторі)"},
+        "profil_mm": {**_NULLABLE_STR, "description": "Залишок протектора: одне ціле натуральне число в мм (наприклад '6'), без десяткових значень і діапазонів. Якщо точно не видно — null."},
         "belastung": {**_NULLABLE_STR, "description": "Load index (91, 94, 96...)"},
         "geschw":    {**_NULLABLE_STR, "description": "Speed index (H, V, W, Y...)"},
 
@@ -139,9 +139,16 @@ _RESPONSE_SCHEMA = {
         "quantity": {
             **_NULLABLE_STR,
             "description": (
-                "Кількість шин/дисків, якщо вказана на друкованій етикетці/бирці "
-                "на картоні (напр. '4 шт', '2x' → '4', '2'). Тільки цифра. Немає → null."
+                "Позитивна ціла кількість окремих шин/дисків: спершу бери явно написану "
+                "кількість на картці (зокрема цифру біля стрілки), не плутай з ID, розміром "
+                "чи DOT. Якщо її немає, порахуй лише коли весь комплект одночасно чітко "
+                "видно на одному фото. Не додавай предмети з різних ракурсів. Інакше null."
             ),
+        },
+        "quantity_source": {
+            "type": "string", "nullable": True,
+            "enum": ["card", "visual"],
+            "description": "card — число на картці/біля стрілки; visual — окремі предмети пораховані на одному фото; null якщо кількість невідома.",
         },
 
         # ── Поля для ДИСКА (type=felge) ───────────────────────────────────────
@@ -194,7 +201,10 @@ _RESPONSE_SCHEMA = {
                     "enum": ["high", "medium", "low"],
                 },
                 "saison_evidence": _NULLABLE_STR,
-                "profil_mm": _NULLABLE_STR,
+                "profil_mm": {
+                    **_NULLABLE_STR,
+                    "description": "Одне ціле натуральне число міліметрів; якщо точно не видно — null.",
+                },
                 "belastung": _NULLABLE_STR,
                 "geschw":    _NULLABLE_STR,
             },
@@ -235,8 +245,12 @@ _PROMPT_VISION = """\
   (розмір, індекси, DOT, бренд тощо) — це НАЙТОЧНІШЕ джерело даних. Якщо
   вона є, перепиши всі значення САМЕ з неї, а не з того, що вибито на самій
   гумі чи металі (там може бути бруд, кут зйомки, стирання).
-- Вказана кількість шин/дисків на етикетці чи бирці (наприклад "4 шт",
-  "2x", "к-сть: 4") — випиши це число.
+- Кількість: спершу шукай явне позначення на картці/бирці ("4 шт", "2x",
+  "к-сть: 4"), особливо цифру біля намальованої стрілки. Не сплутай її з ID,
+  розміром шини, DOT чи технічними числами. Якщо позначення немає, порахуй
+  окремі шини/диски лише коли весь набір одночасно чітко видно на одному кадрі.
+  Кілька ракурсів одного предмета — це одна шина, не складай кількість між фото.
+  Якщо предмети перекриті, фото обрізане або число сумнівне — кількість невідома.
 
 Далі проаналізуй сам диск/шину:
 
@@ -253,6 +267,7 @@ _PROMPT_VISION = """\
 - DOT-код
 - Сезон як ПОПЕРЕДНЮ ПІДКАЗКУ за сукупністю доказів, окремо зазнач якість доказів і коротку видиму підставу
 - Індекси навантаження та швидкості
+- Залишок протектора profil_mm: тільки одне ціле число міліметрів (наприклад 6), ніколи не повертай діапазон чи десяткове число; якщо значення не видно — null
 
 ВАЖЛИВО ДЛЯ СЕЗОНУ — НЕ ВГАДУЙ:
 - Найсильніші фото-докази: чіткий напис на самій шині або її оригінальній етикетці
@@ -295,7 +310,9 @@ _PROMPT_PARSE = """\
 - saison_confidence: "high" / "medium" / "low" за якістю доказів, не відсоток; null якщо нема доказів
 - saison_evidence: коротка видима підстава або пояснення неоднозначності; не вигадуй маркування
 - id: ID з картки/бирки в кадрі, тільки цифри, null якщо картки не було
-- quantity: кількість з етикетки/бирки, тільки цифра, null якщо не вказано
+- quantity: явна кількість на картці (включно з цифрою біля стрілки) або точний підрахунок повного набору в одному кадрі; одна позитивна ціла цифра, інакше null
+- quantity_source: "card" для позначки на картці/біля стрілки, "visual" для підрахунку на одному кадрі, null якщо quantity=null
+- profil_mm: тільки одне натуральне ціле число міліметрів; діапазони (наприклад 6-7) і десяткові значення не повертай, якщо точного цілого значення немає — null
 
 ТЕХНІЧНИЙ ОПИС:
 {raw_text}
@@ -452,6 +469,15 @@ def _post_process(data: dict, raw_markings: str) -> dict:
                 for k, v in d.items()}
 
     data = _clean_dict(data)
+
+    # У картці та таблиці профіль зберігаємо одним натуральним числом у мм.
+    # Діапазон/десяткове значення не округлюємо навмання — просимо уточнити.
+    for tire_data in (data, data.get("reifen")):
+        if not isinstance(tire_data, dict) or tire_data.get("profil_mm") is None:
+            continue
+        match = re.fullmatch(r"\s*(\d+)\s*(?:mm|мм)?\s*", str(tire_data["profil_mm"]), re.IGNORECASE)
+        depth = int(match.group(1)) if match else 0
+        tire_data["profil_mm"] = str(depth) if depth > 0 else None
 
     target: dict | None = None
     if data.get("_type") == "felge":
@@ -655,11 +681,14 @@ async def _run_pipeline(photos_raw: list[bytes], vision_model: str) -> dict:
         data["id"] = None
 
     raw_qty = data.get("quantity")
-    if raw_qty:
-        m = re.search(r"\d+", str(raw_qty))
-        data["quantity"] = m.group(0) if m else None
+    qty_match = re.fullmatch(r"\s*(\d+)\s*(?:шт(?:ук[аи]?)?|pcs?|x)?\s*", str(raw_qty or ""), re.IGNORECASE)
+    if qty_match and int(qty_match.group(1)) > 0:
+        data["quantity"] = str(int(qty_match.group(1)))
+        if data.get("quantity_source") not in ("card", "visual"):
+            data["quantity_source"] = None
     else:
         data["quantity"] = None
+        data["quantity_source"] = None
 
     logger.info("Vision: id=%s quantity=%s (з картки/етикетки в кадрі)", data["id"], data["quantity"])
 
@@ -686,7 +715,7 @@ async def _run_pipeline(photos_raw: list[bytes], vision_model: str) -> dict:
 
 async def analyze_tire_photo(photo_bytes: bytes | list[bytes]) -> dict:
     """
-    Швидкий аналіз через gemini-2.5-flash (за замовчуванням).
+    Швидкий аналіз через налаштовану Gemini Flash (за замовчуванням).
     Приймає 1–4 фото. Повертає dict з _type або {} при помилці.
     """
     photos_raw = [photo_bytes] if isinstance(photo_bytes, bytes) else list(photo_bytes[:4])
@@ -702,7 +731,7 @@ async def analyze_tire_photo(photo_bytes: bytes | list[bytes]) -> dict:
 
 async def analyze_tire_photo_pro(photo_bytes: bytes | list[bytes]) -> dict:
     """
-    Точний аналіз через gemini-2.5-pro (повільно, ~1–3 хв).
+    Точний аналіз через налаштовану модель вищої якості (повільно, ~1–3 хв).
     Викликається вручну через кнопку '🧠 Передумати Pro'.
     """
     photos_raw = [photo_bytes] if isinstance(photo_bytes, bytes) else list(photo_bytes[:4])
@@ -727,18 +756,14 @@ def _v(data: dict, key: str, fallback: str = "—") -> str:
 
 
 def _season_hint(data: dict) -> str:
-    """Коротко показує підказку моделі та якість її видимих доказів."""
-    confidence = {
-        "high": "сильні ознаки",
-        "medium": "неоднозначні ознаки",
-        "low": "слабкі ознаки",
-    }.get(str(data.get("saison_confidence") or "").lower(), "якість не оцінена")
-    evidence = data.get("saison_evidence")
-    if evidence:
-        return f"🧠 Підказка AI ({confidence}): {_v(data, 'saison_evidence')}"
-    if data.get("saison"):
-        return f"🧠 Підказка AI: {_v(data, 'saison')} ({confidence}; перевір перед збереженням)"
-    return "🧠 AI не визначив сезон за фото — перевір маркування або обери нижче."
+    """Коротка сезонна підказка лише для внутрішньої картки підтвердження."""
+    season = str(data.get("saison") or "").strip().lower()
+    label = {
+        "winter": "зима?",
+        "sommer": "лето?",
+        "ganzjahres": "всесезон?",
+    }.get(season)
+    return f"🤖 ИИ: {label}" if label else "🤖 ИИ: неясно"
 
 
 def format_tire_summary(data: dict) -> str:

@@ -64,7 +64,7 @@ _client = OpenAI(api_key=OMNIROUTER_API_KEY or "missing", base_url=OMNIROUTER_BA
 
 # Pro — оцінка вартості впливає на реальні гроші, а викликається нечасто
 # (по кнопці, не на кожне фото) — тож беремо якісну модель, не Flash.
-# Якщо важливіша швидкість/дешевизна — постав "gemini-2.5-flash".
+# Якщо важливіша швидкість/дешевизна — постав "gemini/gemini-3.8-flash".
 _MODEL_NAME = VALUATION_MODEL
 
 
@@ -82,17 +82,22 @@ financial output in valid JSON.
 ### INPUT STRUCTURE
 
 A. Item data: rim_brand_model, rim_type, radius, pcd, tire_brand_model,
-   tire_dimensions, tread_depth_mm, dot_year, season, condition_notes.
+   tire_dimensions, tread_depth_mm, dot_year, season, condition_notes,
+   quantity (number of tires/wheels in the lot).
 
 B. comparable_sales (optional array). Each item:
-   source, title, price_eur, status ("sold"|"active_listing"), date,
-   days_on_market, radius, condition_summary.
+   source, title, price_eur, set (number of items in that comparable lot),
+   status ("sold"|"active_listing"), date, days_on_market, radius,
+   condition_summary.
    Comps may come from the seller's own historical sales sheet or manually
    supplied listings.
 
 ### VALUATION LOGIC (priority order)
 
 1. Comp-Anchored Pricing (primary, when >=2 relevant comps exist):
+   - All returned prices must be TOTALS for item.quantity. Normalize comp
+     lot totals by their "set" count to compare unit value, then multiply by
+     item.quantity. If quantity is missing, assume 4 and state that assumption.
    - Filter comps to same radius (+/-1) and similar tier where possible.
    - Discard outliers deviating >2 standard deviations from the comp median.
    - Take the median of remaining comps as the anchor price.
@@ -108,6 +113,9 @@ B. comparable_sales (optional array). Each item:
    as a sanity check against the comp-anchored result):
    - Base Price Matrix (Set of 4 Rims + Tires):
      R15: ~100 EUR | R16: ~160 EUR | R17: ~250 EUR | R18: ~380 EUR | R19: ~550 EUR
+     These base prices are for 4 items. Scale the lot total to item.quantity
+     (unit-value estimate × quantity); return prices for the full lot, never
+     silently assume four when quantity is supplied.
    - Rim Value Multipliers:
      Premium OEM (BMW M-Paket, Audi S-Line/RS, VW R-Line, Mercedes AMG): x1.35-1.50
      Standard OEM (VW, Audi, BMW, Skoda standard): x1.15-1.25
@@ -491,7 +499,11 @@ def formula_anchor_eur(item: dict) -> float:
     elif season == "winter" and month in (5, 6, 7, 8):
         mult *= 0.9
 
-    return round(base * mult, 0)
+    try:
+        quantity = max(1, int(item.get("quantity") or 4))
+    except (TypeError, ValueError):
+        quantity = 4
+    return round(base * mult * quantity / 4, 0)
 
 
 def suggest_price_band(
@@ -515,7 +527,21 @@ def suggest_price_band(
         comparable_sales = get_comparable_sales(radius_int, item=item, limit=12)
     comps = comparable_sales or []
 
-    prices = [float(c["price_eur"]) for c in comps if c.get("price_eur") is not None]
+    try:
+        quantity = max(1, int(item.get("quantity") or 4))
+    except (TypeError, ValueError):
+        quantity = 4
+    # Sheet prices are lot totals. Normalize each comparable to a per-item
+    # value, then scale it to the requested lot size before comparing.
+    prices = []
+    for comp in comps:
+        if comp.get("price_eur") is None:
+            continue
+        try:
+            comp_quantity = max(1, int(re.search(r"\d+", str(comp.get("set") or "4")).group()))
+            prices.append(float(comp["price_eur"]) * quantity / comp_quantity)
+        except (AttributeError, TypeError, ValueError):
+            prices.append(float(comp["price_eur"]) * quantity / 4)
     formula = formula_anchor_eur(item)
 
     if len(prices) >= 2:
@@ -596,6 +622,7 @@ def format_quick_band(band: dict, item: Optional[dict] = None) -> str:
     urls = market_search_urls(item or {})
     lines = [
         "⚡ *Швидкий орієнтир* _(без AI)_",
+        f"📦 Лот: *{item.get('quantity') or 4} шт.* · ціна за весь лот",
         f"🔹 Орієнтир: *{band.get('estimated_target_price_eur')} €*",
         f"📊 {band.get('pricing_method')} · {band.get('comps_used_count', 0)} comps",
         f"[KA пошук]({urls['kleinanzeigen']}) · [eBay sold]({urls['ebay']})",

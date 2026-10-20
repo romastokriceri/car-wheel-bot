@@ -38,10 +38,6 @@ var T_CLIENT     = 17;  // R — Client
 var T_DATUM_VERK = 18;  // S — Verkaufsdatum
 var T_DATUM_EINK = 19;  // T — Einkaufsdatum
 var T_PHOTO      = 20;  // U — Notiz (колишній Photo_Folder; шлях більше не пишемо)
-var T_MARKT_MIN  = 21;  // V — Markt_min
-var T_MARKT_ZIEL = 22;  // W — Markt_ziel
-var T_MARKT_MAX  = 23;  // X — Markt_max
-var T_MARKT_SRC  = 24;  // Y — Markt_src
 
 var COL_STATUS         = 2;   // B — Status (1-based)
 var COL_DATE_SOLD      = 19;  // S — Verkaufsdatum (1-based)
@@ -134,7 +130,7 @@ var STATUS_COLORS = {
  "В резерві":    "#c4c7c5",
 };
 
-// Фарбуємо статус лише до Notiz (U/R) — без Markt_* (V–Y) і далі
+// Фарбуємо статус лише до Notiz (U/R); цінові колонки далі не чіпаємо.
 var STATUS_COLOR_LAST_COL_TIRES = T_PHOTO + 1;  // U
 var STATUS_COLOR_LAST_COL_DISKS = D_PHOTO + 1;  // R
 
@@ -215,7 +211,3 @@ var PHOTOS_HEADER_ROW = 3;
 var FIRST_DATA_ROW = PHOTOS_HEADER_ROW + 1;
 var FOLDER_PREFIX = "tires/";
 
-// Markt_* — лише червоний текст у Preis, якщо ціна ВИЩЕ ринку.
-// Зелений/жовтий/bold більше не ставимо (ціни актуальні вручну).
-var MARKT_FG_HIGH = "#c62828";
-var MARKT_FG_CLR  = null;

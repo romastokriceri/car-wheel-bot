@@ -413,18 +413,31 @@ def season_choice_row(data: dict) -> list[InlineKeyboardButton]:
 
 
 def _meta_lines(ctx: ContextTypes.DEFAULT_TYPE) -> str:
-    """ID і кількість, розпізнані з картки/етикетки в кадрі — показуємо
-    зверху картки підтвердження. Рядок ID показуємо ЗАВЖДИ (навіть коли
-    нічого не розпізнано), щоб було видно: Vision дійсно нічого не побачив,
-    а не просто не вивелось на екран."""
-    did = ctx.user_data.get("detected_id")
-    if did:
-        lines = [f"🆔 *ID: #{did}* _(з картки в кадрі)_"]
-    else:
-        lines = ["🆔 ID: _не розпізнано на фото_ _(можна ввести кнопкою нижче)_"]
+    """Показує ID і його джерело, щоб OCR та ручне введення не плутались."""
+    lines = []
     qty = ctx.user_data.get("detected_quantity")
     if qty:
-        lines.append(f"🔢 *Кількість: {qty}* _(з етикетки)_")
+        source = ctx.user_data.get("detected_quantity_source")
+        if source == "visual":
+            evidence = "пораховано на фото"
+        elif source == "card":
+            evidence = "на картці/біля стрілки"
+        elif source == "manual":
+            evidence = "підтверджено вручну"
+        else:
+            evidence = "за фото"
+        lines.append(f"🔢 *Кількість: {qty} шт.* _({evidence})_")
+
+    did = ctx.user_data.get("detected_id")
+    if did:
+        if ctx.user_data.get("detected_id_source") == "photo":
+            lines.append(f"👁️ *На фото побачив ID: #{did}*.")
+        elif ctx.user_data.get("detected_id_source") == "manual":
+            lines.append(f"✍️ *ID введено вручну: #{did}*.")
+        else:
+            lines.append(f"🆔 *ID: #{did}*.")
+    else:
+        lines.append("👁️ ID на фото не розпізнав.")
     return "\n".join(lines) + "\n\n"
 
 
@@ -984,6 +997,7 @@ async def _do_value(msg, raw_id: str) -> None:
         "dot_year":         (tire.get("dot")    if tire else "") or "",
         "season":           (tire.get("saison") if tire else "") or "",
         "condition_notes":  (tire.get("comment") if tire else "") or "",
+        "quantity":         (tire.get("set") if tire else None) or (felgen.get("set") if felgen else None) or 4,
     }
 
     await msg.reply_text("⏳ Рахую оцінку...")
@@ -1041,14 +1055,13 @@ def _build_valuation_item(ctx: ContextTypes.DEFAULT_TYPE) -> dict:
         "dot_year":         vision.get("dot")    or "",
         "season":           vision.get("saison") or "",
         "condition_notes":  vision.get("zustand") or "",
+        "quantity":         ctx.user_data.get("detected_quantity") or 4,
     }
 
 
 async def _ask_set_count(msg, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     """
-    Питає кількість шин у сеті. Спільний крок після встановлення
-    ctx.user_data["price"] — і при ручному вводі ціни (add_price),
-    і при натисканні кнопки "✅ Прийняти" автооцінки (add_price_accept_callback).
+    Підтверджує кількість до оцінки, щоб розрахувати суму для правильного розміру лоту.
     """
     qty  = ctx.user_data.get("detected_quantity")
     rows = [[
@@ -1056,11 +1069,15 @@ async def _ask_set_count(msg, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         InlineKeyboardButton("2", callback_data="set_2"),
         InlineKeyboardButton("4", callback_data="set_4"),
     ]]
-    text = "Кількість шин у сеті?"
+    text = "Спочатку підтвердь кількість у лоті — автооцінка буде за весь цей комплект."
     if qty and qty not in ("1", "2", "4"):
-        rows.append([InlineKeyboardButton(f"{qty} (з етикетки)", callback_data=f"set_{qty}")])
+        rows.append([InlineKeyboardButton(f"{qty} (з фото)", callback_data=f"set_{qty}")])
     elif qty:
-        text += f"\n\n_З етикетки розпізнано: {qty}_"
+        qty_source = ctx.user_data.get("detected_quantity_source")
+        if qty_source == "manual":
+            text += f"\n\n_Підтверджено вручну: {qty}_"
+        else:
+            text += f"\n\n_На фото розпізнано: {qty}_"
     rows.append([InlineKeyboardButton("✏️ Інше", callback_data="set_CUSTOM")])
     rows.append([InlineKeyboardButton("❌ Скасувати", callback_data="menu_back")])
 
@@ -1415,8 +1432,10 @@ async def _advance_batch_or_finish(bot, chat_id: int, ctx: ContextTypes.DEFAULT_
     # захват, що робить analyze_now_callback у звичайному /add.
     if data.get("id"):
         ctx.user_data["detected_id"] = data["id"]
+        ctx.user_data["detected_id_source"] = "photo"
     if data.get("quantity"):
         ctx.user_data["detected_quantity"] = data["quantity"]
+        ctx.user_data["detected_quantity_source"] = data.get("quantity_source")
 
     done_n = batch_total - len(queue)
 
@@ -1464,6 +1483,61 @@ def analyze_keyboard(n: int) -> InlineKeyboardMarkup:
     ])
 
 
+async def _update_add_photo_prompt(update: Update, ctx: ContextTypes.DEFAULT_TYPE, n: int) -> None:
+    """Показує лічильник фото в одному повідомленні, оновлюючи кнопку аналізу."""
+    text = (
+        f"📸 *Фото отримано: {n}/4.*\n\n"
+        "Надішли ще фото _(крупний план маркування — IS/ET, J, KBA)_ "
+        "або натисни *Аналізувати* нижче.\n\n"
+        "💡 _Дрібний текст краще видно, якщо надіслати фото як файл (Document)_"
+    )
+    message_id = ctx.user_data.get("add_photo_prompt_message_id")
+    if message_id:
+        try:
+            await ctx.bot.edit_message_text(
+                chat_id=update.effective_chat.id,
+                message_id=message_id,
+                text=text,
+                parse_mode="Markdown",
+                reply_markup=analyze_keyboard(n),
+            )
+            return
+        except TgBadRequest as e:
+            if "message is not modified" in str(e).lower():
+                return
+            logger.info("Не вдалось оновити лічильник фото, надсилаю нове повідомлення: %s", e)
+        except Exception as e:
+            logger.warning("Не вдалось оновити повідомлення з лічильником фото: %s", e)
+
+    msg = await update.effective_message.reply_text(
+        text, parse_mode="Markdown", reply_markup=analyze_keyboard(n),
+    )
+    ctx.user_data["add_photo_prompt_message_id"] = msg.message_id
+
+
+async def _animate_vision_status(bot, chat_id: int, message_id: int, photo_count: int) -> None:
+    """Оновлює індикатор очікування, поки модель аналізує фото."""
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    dots = (".", "..", "...")
+    frame = 0
+    while True:
+        await asyncio.sleep(1.2)
+        elapsed = int(loop.time() - started)
+        try:
+            await bot.edit_message_text(
+                chat_id=chat_id,
+                message_id=message_id,
+                text=f"🔍 Аналізую {photo_count} фото{dots[frame % len(dots)]}\n⏱ {elapsed} с",
+            )
+        except TgBadRequest as e:
+            if "message is not modified" not in str(e).lower():
+                logger.debug("Не удалось обновить индикатор анализа: %s", e)
+        except Exception as e:
+            logger.debug("Не удалось обновить индикатор анализа: %s", e)
+        frame += 1
+
+
 async def _extract_photo_bytes(update: Update) -> bytes | None:
     """Дістає байти зображення з повідомлення.
 
@@ -1502,14 +1576,7 @@ async def add_got_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     vis.append(await asyncio.to_thread(prepare_for_vision, photo_bytes))
 
     n = len(raw)
-    await update.message.reply_text(
-        f"📸 *Фото {n} отримано.*\n\n"
-        f"Надішли ще фото _(крупний план маркування — IS/ET, J, KBA)_ "
-        f"або натисни *Аналізувати*:\n\n"
-        f"💡 _Для дрібного тексту краще надсилати як файл (Document), а не звичайне фото_",
-        parse_mode="Markdown",
-        reply_markup=analyze_keyboard(n),
-    )
+    await _update_add_photo_prompt(update, ctx, n)
     return ADD_PHOTO_WAIT
 
 
@@ -1530,12 +1597,7 @@ async def add_more_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         vis.append(await asyncio.to_thread(prepare_for_vision, photo_bytes))
 
     n = len(raw)
-    suffix = " _(максимум досягнуто)_" if n >= 4 else ""
-    await update.message.reply_text(
-        f"📸 *Фото {n} отримано.*{suffix}",
-        parse_mode="Markdown",
-        reply_markup=analyze_keyboard(n),
-    )
+    await _update_add_photo_prompt(update, ctx, n)
     return ADD_PHOTO_WAIT
 
 
@@ -1558,26 +1620,39 @@ async def analyze_now_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -
     vision_photos: list[bytes] = ctx.user_data.get("photos_vision", raw_photos)
 
     n = len(raw_photos)
-    await query.edit_message_text(
-        f"🔍 Аналізую {n} фото через Gemini Vision...",
-        parse_mode="Markdown",
+    await query.edit_message_text(f"🔍 Аналізую {n} фото...\n⏱ 0 с")
+    animation = asyncio.create_task(
+        _animate_vision_status(
+            query.message.get_bot(), query.message.chat_id,
+            query.message.message_id, n,
+        )
     )
-
-    data = await analyze_tire_photo(vision_photos)
+    try:
+        data = await analyze_tire_photo(vision_photos)
+    finally:
+        animation.cancel()
+        try:
+            await animation
+        except asyncio.CancelledError:
+            pass
 
     if not data:
-        await query.message.reply_text(
-            "😕 Не вдалось розпізнати. Надішли інше фото або натисни Скасувати:",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("◀️ Скасувати", callback_data="menu_back")]]),
+        await query.edit_message_text(
+            "😕 Не вдалося розпізнати фото. Можна додати фото або повторити аналіз:",
+            reply_markup=analyze_keyboard(n),
         )
-        return ADD_PHOTO
+        return ADD_PHOTO_WAIT
+
+    await query.edit_message_text("✅ Аналіз фото завершено.")
 
     # ── ID картки та кількість з етикетки — не залежать від типу товару,
     #    тож ловимо їх завжди, до будь-якого розгалуження ────────────────────
     if data.get("id") and not ctx.user_data.get("detected_id"):
         ctx.user_data["detected_id"] = data["id"]
+        ctx.user_data["detected_id_source"] = "photo"
     if data.get("quantity") and not ctx.user_data.get("detected_quantity"):
         ctx.user_data["detected_quantity"] = data["quantity"]
+        ctx.user_data["detected_quantity_source"] = data.get("quantity_source")
 
     # ── Фото бирки/етикетки з ID, який ВЖЕ є в базі → це апдейт існуючого
     #    запису, а не новий товар. Перевіряємо ОДРАЗУ, на першому фото сесії,
@@ -1780,6 +1855,73 @@ async def analyze_more_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) 
     return ADD_PHOTO_WAIT
 
 
+async def _start_add_valuation(source, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    """Оцінює лот після того, як його кількість уже підтверджено."""
+    item_type = ctx.user_data.get("item_type", "reifen")
+    label = "диска" if item_type == "felge" else "товару"
+    if hasattr(source, "answer") and hasattr(source, "message"):
+        await source.edit_message_text("⏳ Рахую оцінку для підтвердженої кількості...")
+        msg = source.message
+    else:
+        msg = source
+        await msg.reply_text("⏳ Рахую оцінку для підтвердженої кількості...")
+
+    item = _build_valuation_item(ctx)
+    quick_task = asyncio.create_task(suggest_price_band_async(item))
+    gemini_task = asyncio.create_task(value_item_async(item))
+    quick = await quick_task
+    if quick.get("estimated_target_price_eur") is not None:
+        await msg.reply_text(
+            format_quick_band(quick, item) + "\n\n_Gemini уточнює по ринку KA/eBay…_",
+            parse_mode="Markdown", disable_web_page_preview=True,
+        )
+    valuation = await gemini_task
+    vs = valuation.get("valuation_summary") if valuation else None
+    ctx.user_data["market_band"] = band_from_valuation(valuation) or quick
+
+    if vs and vs.get("estimated_target_price_eur") is not None:
+        target = vs["estimated_target_price_eur"]
+        vmin, vmax = vs.get("estimated_min_price_eur"), vs.get("estimated_max_price_eur")
+        target_str = str(int(target)) if float(target).is_integer() else str(target)
+        ctx.user_data["suggested_price"] = target_str
+        range_line = f"\n_Діапазон: {vmin}–{vmax}€_" if vmin is not None and vmax is not None else ""
+        urls = market_search_urls(item)
+        await msg.reply_text(
+            f"💰 *Автооцінка {label} ({item['quantity']} шт.): {target_str}€*{range_line}\n"
+            f"_Gemini · comps з таблиці + ринок KA/eBay_\n"
+            f"[KA пошук]({urls['kleinanzeigen']}) · [eBay sold]({urls['ebay']})\n\n"
+            f"Ціна за весь лот. Прийняти або введи свою ціну (тільки число, наприклад `140`):",
+            parse_mode="Markdown", disable_web_page_preview=True,
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton(f"✅ Прийняти {target_str}€", callback_data="price_accept")],
+                [InlineKeyboardButton("❌ Скасувати", callback_data="menu_back")],
+            ]),
+        )
+    else:
+        qb = ctx.user_data.get("market_band") or quick
+        if qb.get("estimated_target_price_eur") is not None:
+            t = int(qb["estimated_target_price_eur"])
+            ctx.user_data["suggested_price"] = str(t)
+            await msg.reply_text(
+                f"💶 Gemini недоступний. Швидкий орієнтир для {item['quantity']} шт.: *{t}€* "
+                f"({qb.get('estimated_min_price_eur')}–{qb.get('estimated_max_price_eur')}€).\n"
+                "_Ціна за весь лот._ Прийняти або введи свою ціну:",
+                parse_mode="Markdown",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton(f"✅ Прийняти {t}€", callback_data="price_accept")],
+                    [InlineKeyboardButton("❌ Скасувати", callback_data="menu_back")],
+                ]),
+            )
+        else:
+            await msg.reply_text(
+                f"💶 Автооцінка недоступна. Введи загальну ціну {label} для {item['quantity']} шт. "
+                "(тільки число, наприклад: `140`)",
+                parse_mode="Markdown",
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("❌ Скасувати", callback_data="menu_back")]]),
+            )
+    return ADD_PRICE
+
+
 async def add_confirm_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     query = update.callback_query
     await query.answer()
@@ -1791,12 +1933,16 @@ async def add_confirm_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -
         ctx.user_data.pop("item_type",        None)
         ctx.user_data.pop("felge",            None)
         ctx.user_data.pop("photos_bytes",     None)
+        ctx.user_data.pop("photos_vision",    None)
         ctx.user_data.pop("photo_bytes",      None)
         ctx.user_data.pop("detected_id",      None)
+        ctx.user_data.pop("detected_id_source", None)
         ctx.user_data.pop("detected_quantity", None)
+        ctx.user_data.pop("detected_quantity_source", None)
         ctx.user_data.pop("id_collision_ack", None)
         ctx.user_data.pop("id_match_ack",     None)
         ctx.user_data.pop("_pending_vision_data", None)
+        ctx.user_data["add_photo_prompt_message_id"] = query.message.message_id
         await query.edit_message_text("📸 Надішли фото або /cancel", parse_mode="Markdown")
         return ADD_PHOTO
 
@@ -1884,72 +2030,8 @@ async def add_confirm_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -
         if query.data == "confirm_ok_force":
             ctx.user_data["id_collision_ack"] = True
 
-        label = "диска" if item_type == "felge" else "товару"
-
-        await query.edit_message_text("⏳ Рахую оцінку...")
-        item = _build_valuation_item(ctx)
-        # Швидкий орієнтир (comps + формула) паралельно з Gemini — не блокує AI.
-        quick_task = asyncio.create_task(suggest_price_band_async(item))
-        gemini_task = asyncio.create_task(value_item_async(item))
-        quick = await quick_task
-        if quick.get("estimated_target_price_eur") is not None:
-            await query.message.reply_text(
-                format_quick_band(quick, item) + "\n\n_Gemini уточнює по ринку KA/eBay…_",
-                parse_mode="Markdown",
-                disable_web_page_preview=True,
-            )
-        valuation = await gemini_task
-        vs = valuation.get("valuation_summary") if valuation else None
-        ctx.user_data["market_band"] = band_from_valuation(valuation) or quick
-
-        if vs and vs.get("estimated_target_price_eur") is not None:
-            target = vs["estimated_target_price_eur"]
-            vmin   = vs.get("estimated_min_price_eur")
-            vmax   = vs.get("estimated_max_price_eur")
-            # Ціле число без ".0", якщо дробова частина нульова — щоб у Preis
-            # писалось "140", а не "140.0".
-            target_str = str(int(target)) if float(target).is_integer() else str(target)
-            ctx.user_data["suggested_price"] = target_str
-
-            range_line = f"\n_Діапазон: {vmin}–{vmax}€_" if vmin is not None and vmax is not None else ""
-            urls = market_search_urls(item)
-            await query.message.reply_text(
-                f"💰 *Автооцінка {label}: {target_str}€*{range_line}\n"
-                f"_Gemini · comps з таблиці + ринок KA/eBay_\n"
-                f"[KA пошук]({urls['kleinanzeigen']}) · [eBay sold]({urls['ebay']})\n\n"
-                f"Прийняти або введи свою ціну (тільки число, наприклад `140`):",
-                parse_mode="Markdown",
-                disable_web_page_preview=True,
-                reply_markup=InlineKeyboardMarkup([
-                    [InlineKeyboardButton(f"✅ Прийняти {target_str}€", callback_data="price_accept")],
-                    [InlineKeyboardButton("❌ Скасувати", callback_data="menu_back")],
-                ]),
-            )
-        else:
-            # Автооцінка не вдалась — пропонуємо швидкий орієнтир, якщо є.
-            qb = ctx.user_data.get("market_band") or quick
-            if qb.get("estimated_target_price_eur") is not None:
-                t = qb["estimated_target_price_eur"]
-                ctx.user_data["suggested_price"] = str(int(t))
-                await query.message.reply_text(
-                    f"💶 Gemini недоступний. Швидкий орієнтир: *{int(t)}€* "
-                    f"({qb.get('estimated_min_price_eur')}–{qb.get('estimated_max_price_eur')}€).\n"
-                    f"Прийняти або введи свою ціну:",
-                    parse_mode="Markdown",
-                    reply_markup=InlineKeyboardMarkup([
-                        [InlineKeyboardButton(f"✅ Прийняти {int(t)}€", callback_data="price_accept")],
-                        [InlineKeyboardButton("❌ Скасувати", callback_data="menu_back")],
-                    ]),
-                )
-            else:
-                await query.message.reply_text(
-                    f"💶 Автооцінка недоступна. Введи ціну {label} (тільки число, наприклад: `140`)",
-                    parse_mode="Markdown",
-                    reply_markup=InlineKeyboardMarkup([[
-                        InlineKeyboardButton("❌ Скасувати", callback_data="menu_back"),
-                    ]]),
-                )
-        return ADD_PRICE
+        ctx.user_data["awaiting_valuation_quantity"] = True
+        return await _ask_set_count(query.message, ctx)
 
     # ── Виправити: для komplett — питаємо шина / диск / тип ──────────────────
     if query.data == "confirm_edit":
@@ -2161,6 +2243,14 @@ async def add_edit_value(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
 
     field    = ctx.user_data.get("edit_field")
 
+    if field == "profil_mm":
+        if not re.fullmatch(r"[1-9]\d*", value):
+            await update.message.reply_text(
+                "Введи одне натуральне ціле число в мм, наприклад `6` — без діапазону.",
+                parse_mode="Markdown",
+            )
+            return ADD_EDIT_VALUE
+
     if field == "__id__":
         raw = value.strip().lstrip("#")
         if not raw.isdigit():
@@ -2170,6 +2260,7 @@ async def add_edit_value(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
             )
             return ADD_EDIT_VALUE
         ctx.user_data["detected_id"] = raw.zfill(4)
+        ctx.user_data["detected_id_source"] = "manual"
         ctx.user_data.pop("id_collision_ack", None)  # новий ID — перевіримо колізію заново
         logger.info(f"Edited ID вручну → '{ctx.user_data['detected_id']}'")
         await _show_summary_with_confirm(update.message, ctx)
@@ -2185,6 +2276,7 @@ async def add_edit_value(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
             return ADD_EDIT_VALUE
         new_id = raw.zfill(4)
         ctx.user_data["detected_id"] = new_id
+        ctx.user_data["detected_id_source"] = "manual"
         existing = get_tire_by_id(new_id)
         data = ctx.user_data.get("_pending_vision_data", {})
         if existing:
@@ -2240,7 +2332,8 @@ async def add_price(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         return ADD_PRICE
 
     ctx.user_data["price"] = price
-    return await _ask_set_count(update.message, ctx)
+    set_count = ctx.user_data.get("pending_set_count") or ctx.user_data.get("detected_quantity") or "4"
+    return await _save_after_price(update, ctx, str(set_count))
 
 
 async def add_price_accept_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
@@ -2259,7 +2352,24 @@ async def add_price_accept_callback(update: Update, ctx: ContextTypes.DEFAULT_TY
 
     ctx.user_data["price"] = price
     await query.edit_message_text(f"💶 Ціна: *{price}€* ✅", parse_mode="Markdown")
-    return await _ask_set_count(query.message, ctx)
+    set_count = ctx.user_data.get("pending_set_count") or ctx.user_data.get("detected_quantity") or "4"
+    return await _save_after_price(query, ctx, str(set_count))
+
+
+async def _save_after_price(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str) -> int:
+    """Після оцінки кількість уже підтверджена, одразу переходимо до збереження."""
+    ctx.user_data["pending_set_count"] = set_count
+    dup = await _check_duplicates_and_prompt(source, ctx)
+    if dup is not None:
+        return dup
+    if hasattr(source, "callback_query") and source.callback_query:
+        msg = source.callback_query.message
+    elif hasattr(source, "message") and not hasattr(source, "reply_text"):
+        msg = source.message
+    else:
+        msg = source
+    await msg.reply_text("⏳ Зберігаю в базу...")
+    return await _save_tire(source, ctx, set_count)
 
 
 async def add_set_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
@@ -2267,10 +2377,18 @@ async def add_set_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> in
     await query.answer()
 
     if query.data == "set_CUSTOM":
-        await query.edit_message_text("Введи кількість шин:")
+        await query.edit_message_text("Введи кількість предметів у лоті (ціле число):")
         return ADD_SET
 
     set_count = query.data.replace("set_", "")
+    if ctx.user_data.pop("awaiting_valuation_quantity", False):
+        if not set_count.isdigit() or int(set_count) < 1:
+            await query.message.reply_text("Введи натуральне число кількості.")
+            return ADD_SET
+        ctx.user_data["detected_quantity"] = str(int(set_count))
+        ctx.user_data["detected_quantity_source"] = "manual"
+        ctx.user_data["pending_set_count"] = str(int(set_count))
+        return await _start_add_valuation(query, ctx)
     ctx.user_data["pending_set_count"] = set_count
     dup = await _check_duplicates_and_prompt(query, ctx)
     if dup is not None:
@@ -2283,6 +2401,16 @@ async def add_set_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     if not _is_allowed(update):
         return ConversationHandler.END
     set_count = update.message.text.strip()
+    if ctx.user_data.get("awaiting_valuation_quantity"):
+        if not set_count.isdigit() or int(set_count) < 1:
+            await update.message.reply_text("Введи натуральне число кількості.")
+            return ADD_SET
+        ctx.user_data.pop("awaiting_valuation_quantity", None)
+        set_count = str(int(set_count))
+        ctx.user_data["detected_quantity"] = set_count
+        ctx.user_data["detected_quantity_source"] = "manual"
+        ctx.user_data["pending_set_count"] = set_count
+        return await _start_add_valuation(update.message, ctx)
     ctx.user_data["pending_set_count"] = set_count
     dup = await _check_duplicates_and_prompt(update, ctx)
     if dup is not None:
