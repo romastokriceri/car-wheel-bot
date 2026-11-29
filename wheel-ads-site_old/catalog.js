@@ -1,0 +1,446 @@
+(() => {
+  const CACHE_PREFIX = "wheel-catalog-page-v3:";
+  const CACHE_INDEX = "wheel-catalog-cache-index-v3";
+  const INTEREST_KEY = "wheel-catalog-interest-v1";
+  const PAGE_SIZE = 24;
+  const MAX_CACHED_PAGES = 60;
+
+  const itemsNode = document.getElementById("items");
+  const searchNode = document.getElementById("search");
+  const countNode = document.getElementById("count");
+  const updatedNode = document.getElementById("updated");
+  const refreshNode = document.getElementById("refresh");
+
+  // ---------- i18n (ru / de) ----------
+  const LANG_KEY = "wheel-catalog-lang-v1";
+  const ruPlural = (n) => {
+    const m10 = n % 10, m100 = n % 100;
+    if (m10 === 1 && m100 !== 11) return "товар";
+    if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return "товара";
+    return "товаров";
+  };
+  const I18N = {
+    ru: {
+      locale: "ru-RU",
+      metaTitle: "Шины и диски в наличии",
+      metaDesc: "Шины и диски в наличии. Быстрый поиск по сезону и размеру.",
+      title: "Шины и диски",
+      subtitle: "Актуальные товары в наличии",
+      all: "Все товары",
+      winter: "❄️ Зима",
+      summer: "☀️ Лето",
+      diameter: "Диаметр колеса",
+      anyRadius: "Любой",
+      searchLabel: "Или найдите по размеру, марке, модели или ID",
+      searchPlaceholder: "Например: 205/55 R16 или 0123",
+      toolbarAria: "Поиск и фильтры",
+      seasonAria: "Сезон",
+      loadingCount: "Загрузка товаров…",
+      shown: (a, b) => `Показано ${a} из ${b}`,
+      count: (n) => `${n} ${ruPlural(n)}`,
+      felge: "Диски",
+      winterTire: "Зимние шины",
+      summerTire: "Летние шины",
+      allseasonTire: "Всесезонные шины",
+      tire: "Шины",
+      wheelsTitle: "Колесные диски",
+      seasonWinter: "Зима",
+      seasonSummer: "Лето",
+      seasonAll: "Всесезонные",
+      tread: (n) => `Остаток ${n} мм`,
+      qty: (n) => `${n} шт.`,
+      idPrefix: "№",
+      priceOnRequest: "Цена по запросу",
+      more: "Подробнее →",
+      empty: "Ничего не найдено. Измените запрос или выберите другой сезон.",
+      loadingMore: "Загружаем следующие товары…",
+      retry: "Повторить загрузку",
+      showMore: "Показать ещё",
+      updated: "Обновлено",
+      offline: "Нет связи — показан сохранённый список",
+      checkConn: "Проверьте подключение",
+      loadFail: "Не удалось загрузить товары. Попробуйте обновить страницу.",
+      nextFail: "Не удалось загрузить продолжение — прокрутите ещё раз",
+      savedShown: "Показаны сохранённые товары",
+    },
+    de: {
+      locale: "de-DE",
+      metaTitle: "Reifen und Felgen auf Lager",
+      metaDesc: "Reifen und Felgen auf Lager. Schnelle Suche nach Saison und Größe.",
+      title: "Reifen und Felgen",
+      subtitle: "Aktuell verfügbare Artikel",
+      all: "Alle Artikel",
+      winter: "❄️ Winter",
+      summer: "☀️ Sommer",
+      diameter: "Raddurchmesser",
+      anyRadius: "Alle",
+      searchLabel: "Oder suchen Sie nach Größe, Marke, Modell oder ID",
+      searchPlaceholder: "Zum Beispiel: 205/55 R16 oder 0123",
+      toolbarAria: "Suche und Filter",
+      seasonAria: "Saison",
+      loadingCount: "Artikel werden geladen …",
+      shown: (a, b) => `${a} von ${b} angezeigt`,
+      count: (n) => `${n} ${n === 1 ? "Artikel" : "Artikel"}`,
+      felge: "Felgen",
+      winterTire: "Winterreifen",
+      summerTire: "Sommerreifen",
+      allseasonTire: "Ganzjahresreifen",
+      tire: "Reifen",
+      wheelsTitle: "Felgen",
+      seasonWinter: "Winter",
+      seasonSummer: "Sommer",
+      seasonAll: "Ganzjahr",
+      tread: (n) => `Restprofil ${n} mm`,
+      qty: (n) => `${n} Stk.`,
+      idPrefix: "Nr.",
+      priceOnRequest: "Preis auf Anfrage",
+      more: "Details →",
+      empty: "Nichts gefunden. Ändern Sie die Suche oder wählen Sie eine andere Saison.",
+      loadingMore: "Weitere Artikel werden geladen …",
+      retry: "Erneut laden",
+      showMore: "Mehr anzeigen",
+      updated: "Aktualisiert",
+      offline: "Keine Verbindung – gespeicherte Liste wird angezeigt",
+      checkConn: "Bitte Verbindung prüfen",
+      loadFail: "Artikel konnten nicht geladen werden. Bitte laden Sie die Seite neu.",
+      nextFail: "Weitere Artikel konnten nicht geladen werden – bitte erneut scrollen",
+      savedShown: "Gespeicherte Artikel werden angezeigt",
+    },
+  };
+  let currentLang = "ru";
+  try {
+    const stored = localStorage.getItem(LANG_KEY);
+    if (stored && I18N[stored]) currentLang = stored;
+    else if ((navigator.language || "").toLowerCase().startsWith("de")) currentLang = "de";
+  } catch (_) {}
+  let refreshKey = "";
+  let lastUpdatedAt = null;
+  const t = (key, ...args) => {
+    const value = (I18N[currentLang] || I18N.ru)[key];
+    return typeof value === "function" ? value(...args) : value;
+  };
+  function setRefresh(key) { refreshKey = key; refreshNode.textContent = key ? t(key) : ""; }
+  function renderUpdated() {
+    updatedNode.textContent = lastUpdatedAt
+      ? `${t("updated")} ${new Date(lastUpdatedAt).toLocaleString(t("locale"), { dateStyle: "short", timeStyle: "short" })}`
+      : "";
+  }
+  function applyStatic() {
+    document.documentElement.lang = currentLang;
+    document.title = t("metaTitle");
+    const desc = document.querySelector('meta[name="description"]');
+    if (desc) desc.setAttribute("content", t("metaDesc"));
+    document.querySelectorAll("[data-i18n]").forEach((node) => { node.textContent = t(node.dataset.i18n); });
+    document.querySelectorAll("[data-i18n-placeholder]").forEach((node) => node.setAttribute("placeholder", t(node.dataset.i18nPlaceholder)));
+    document.querySelectorAll("[data-i18n-aria]").forEach((node) => node.setAttribute("aria-label", t(node.dataset.i18nAria)));
+    document.querySelectorAll("[data-lang]").forEach((node) => node.setAttribute("aria-pressed", String(node.dataset.lang === currentLang)));
+    renderUpdated();
+    setRefresh(refreshKey);
+  }
+  function setLang(next) {
+    if (!I18N[next] || next === currentLang) return;
+    currentLang = next;
+    try { localStorage.setItem(LANG_KEY, next); } catch (_) {}
+    applyStatic();
+    if (allLoadedItems().length || !busy) render();
+  }
+  document.querySelectorAll(".lang-btn").forEach((button) => button.addEventListener("click", () => setLang(button.dataset.lang)));
+
+  let seasonFilter = "all";
+  let radiusFilter = null;
+  let searchQuery = "";
+  let priorities = [];
+  let pages = new Map();
+  let total = 0;
+  let nextOffset = null;
+  let busy = false;
+  let autoPaused = false;
+  let generation = 0;
+  let debounceTimer;
+  let activeRequest;
+
+  const norm = (s) => String(s || "").toLocaleLowerCase("ru").replaceAll("ё", "е").trim();
+  const esc = (s) => String(s || "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;",
+  }[c]));
+
+  function seasonKind(value) {
+    const v = norm(value);
+    if (/winter|зим/.test(v)) return "winter";
+    if (/sommer|summer|лет/.test(v)) return "summer";
+    if (/ganzjahr|all.?season|всесез/.test(v)) return "allseason";
+    return "unknown";
+  }
+
+  function radiusFromQuery(value) {
+    const q = String(value || "");
+    const marked = q.match(/(?:^|\b)(?:R|X|ZOLL)\s*(1[3-9]|2[0-4])\b/i);
+    if (marked) return Number(marked[1]);
+    const onlyRadius = q.trim().match(/^(1[3-9]|2[0-4])$/);
+    return onlyRadius ? Number(onlyRadius[1]) : null;
+  }
+
+  function readInterest() {
+    try { return JSON.parse(localStorage.getItem(INTEREST_KEY) || "{}"); }
+    catch (_) { return {}; }
+  }
+
+  function rememberSearch(query, season, selectedRadius = null) {
+    const radius = selectedRadius || radiusFromQuery(query);
+    if (!radius) return;
+    let kind = season;
+    if (kind === "all") {
+      const q = norm(query);
+      kind = /winter|зим/.test(q) ? "winter" : /sommer|summer|лет/.test(q) ? "summer" : "";
+    }
+    if (kind && !["winter", "summer"].includes(kind)) return;
+    const interest = readInterest();
+    const key = `${kind || "all"}-${radius}`;
+    interest[key] = Math.min(999, (Number(interest[key]) || 0) + 1);
+    try { localStorage.setItem(INTEREST_KEY, JSON.stringify(interest)); } catch (_) {}
+  }
+
+  function makePriorities() {
+    const defaults = seasonFilter === "winter"
+      ? ["winter-16", "winter-18", "allseason-16", "allseason-18"]
+      : seasonFilter === "summer"
+        ? ["summer-16", "summer-18", "allseason-16", "allseason-18"]
+        : ["winter-16", "winter-18", "summer-16", "summer-18", "allseason-16", "allseason-18"];
+    const entries = Object.entries(readInterest())
+      .filter(([key, count]) => /^(winter|summer|allseason|all)-(1[3-9]|2[0-4])$/.test(key) && Number(count) > 0)
+      .filter(([key]) => seasonFilter === "all" || key.startsWith(`${seasonFilter}-`) || key.startsWith("allseason-") || key.startsWith("all-"))
+      .sort((a, b) => Number(b[1]) - Number(a[1]));
+    const learnedSpecific = entries.filter(([key]) => !key.startsWith("all-")).map(([key]) => key);
+    const genericPrimary = entries.filter(([key]) => key.startsWith("all-")).map(([key]) => {
+        const radius = key.split("-")[1];
+        if (seasonFilter === "summer") return `summer-${radius}`;
+        return `winter-${radius}`;
+      });
+    const genericSecondary = entries.filter(([key]) => key.startsWith("all-")).flatMap(([key]) => {
+      const radius = key.split("-")[1];
+      return seasonFilter === "winter" ? [`allseason-${radius}`]
+        : seasonFilter === "summer" ? [`allseason-${radius}`]
+          : [`summer-${radius}`, `allseason-${radius}`];
+    });
+    const selectedRadius = radiusFilter === null ? [] : seasonFilter === "all"
+      ? [`winter-${radiusFilter}`, `summer-${radiusFilter}`, `allseason-${radiusFilter}`]
+      : [`${seasonFilter}-${radiusFilter}`, `allseason-${radiusFilter}`];
+    return [...new Set([...selectedRadius, ...learnedSpecific, ...genericPrimary, ...defaults, ...genericSecondary])].slice(0, 8);
+  }
+
+  function cacheKey(offset, prefs) {
+    return CACHE_PREFIX + [seasonFilter, radiusFilter || "all", norm(searchQuery), prefs.join(","), offset].map(encodeURIComponent).join("|");
+  }
+
+  function readCachedPage(key) {
+    try {
+      const payload = JSON.parse(localStorage.getItem(key) || "null");
+      if (payload) {
+        const keys = JSON.parse(localStorage.getItem(CACHE_INDEX) || "[]").filter((entry) => entry.key !== key);
+        keys.push({ key, savedAt: Date.now() });
+        localStorage.setItem(CACHE_INDEX, JSON.stringify(keys));
+      }
+      return payload;
+    }
+    catch (_) { try { localStorage.removeItem(key); } catch (_) {} return null; }
+  }
+
+  function saveCachedPage(key, payload) {
+    try {
+      let keys = JSON.parse(localStorage.getItem(CACHE_INDEX) || "[]");
+      keys = keys.filter((entry) => entry.key !== key);
+      keys.push({ key, savedAt: Date.now() });
+      while (keys.length > MAX_CACHED_PAGES) {
+        const old = keys.shift();
+        localStorage.removeItem(old.key);
+      }
+      localStorage.setItem(key, JSON.stringify(payload));
+      localStorage.setItem(CACHE_INDEX, JSON.stringify(keys));
+    } catch (_) { /* Storage quota: the catalog still works without client cache. */ }
+  }
+
+  function allLoadedItems() {
+    const seen = new Set();
+    const result = [];
+    [...pages.keys()].sort((a, b) => a - b).forEach((offset) => {
+      (pages.get(offset).items || []).forEach((item) => {
+        const key = `${item.type}:${item.id}`;
+        if (!seen.has(key)) { seen.add(key); result.push(item); }
+      });
+    });
+    return result;
+  }
+
+  function itemCard(item) {
+    const kind = seasonKind(item.season);
+    const label = item.type === "felge" ? t("felge") : kind === "winter" ? t("winterTire")
+      : kind === "summer" ? t("summerTire") : kind === "allseason" ? t("allseasonTire") : t("tire");
+    const tagClass = kind === "winter" ? "winter" : kind === "summer" ? "summer" : "";
+    const title = [item.brand, item.model].filter(Boolean).join(" ") || (item.type === "felge" ? t("wheelsTitle") : t("tire"));
+    const seasonText = kind === "winter" ? t("seasonWinter") : kind === "summer" ? t("seasonSummer") : kind === "allseason" ? t("seasonAll") : item.season;
+    const details = [seasonText, item.dot ? `DOT ${item.dot}` : "", item.tread ? t("tread", item.tread) : "",
+      item.quantity ? t("qty", item.quantity) : "", item.type === "felge" && item.pcd ? `PCD ${item.pcd}` : "",
+      item.type === "felge" && item.et ? `ET ${item.et}` : ""].filter(Boolean);
+    return `<article class="card"><div class="top"><span class="tag ${tagClass}">${label}</span><span class="id">${t("idPrefix")} ${esc(item.id)}</span></div><h2 class="title">${esc(title)}</h2><div class="size">${esc(item.size || "")}</div><div class="details">${details.map((x) => `<span class="detail">${esc(x)}</span>`).join("")}</div><div class="bottom"><span class="price">${esc(item.price || t("priceOnRequest"))}</span><a class="open" href="/tire?id=${encodeURIComponent(item.id)}">${t("more")}</a></div></article>`;
+  }
+
+  function render() {
+    const loaded = allLoadedItems();
+    itemsNode.setAttribute("aria-busy", String(busy));
+    countNode.textContent = total > loaded.length ? t("shown", loaded.length, total)
+      : t("count", total);
+    if (!loaded.length && !busy) {
+      itemsNode.innerHTML = `<div class="empty">${t("empty")}</div>`;
+      return;
+    }
+    itemsNode.innerHTML = loaded.map(itemCard).join("") +
+      (busy ? `<div class="loading" id="page-loading">${t("loadingMore")}</div>` : "") +
+      (nextOffset !== null ? (autoPaused
+        ? `<button class="filter" id="retry-next" style="grid-column:1/-1;margin:8px auto">${t("retry")}</button>`
+        : '<div id="load-sentinel" aria-hidden="true"></div>') : "");
+    if (nextOffset !== null) observeSentinel();
+  }
+
+  function showUpdated(payload) {
+    if (!payload.updatedAt) return;
+    lastUpdatedAt = payload.updatedAt;
+    renderUpdated();
+  }
+
+  function applyPage(offset, payload) {
+    pages.set(offset, payload);
+    total = Number(payload.total) || 0;
+    if (offset === 0 || nextOffset === offset || nextOffset === null) nextOffset = payload.nextOffset;
+    showUpdated(payload);
+    setRefresh("");
+    render();
+  }
+
+  function pageUrl(offset, prefs) {
+    const params = new URLSearchParams({ season: seasonFilter, offset: String(offset), limit: String(PAGE_SIZE), p: prefs.join(",") });
+    if (radiusFilter !== null) params.set("r", String(radiusFilter));
+    if (searchQuery) params.set("q", searchQuery);
+    return `/api/inventory?${params}`;
+  }
+
+  async function fetchPage(offset, prefs, token) {
+    const key = cacheKey(offset, prefs);
+    const controller = new AbortController();
+    activeRequest = controller;
+    const response = await fetch(pageUrl(offset, prefs), {
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const payload = await response.json();
+    if (token !== generation) return;
+    saveCachedPage(key, payload);
+    applyPage(offset, payload);
+  }
+
+  async function resetAndLoad({ learnRadius = null, learnQuery = false } = {}) {
+    if (activeRequest) activeRequest.abort();
+    generation++;
+    const token = generation;
+    if (learnRadius !== null) rememberSearch(searchQuery, seasonFilter, learnRadius);
+    else if (learnQuery) rememberSearch(searchQuery, seasonFilter);
+    priorities = makePriorities();
+    pages = new Map();
+    total = 0;
+    nextOffset = null;
+    autoPaused = false;
+    busy = true;
+    itemsNode.setAttribute("aria-busy", "true");
+    const cached = readCachedPage(cacheKey(0, priorities));
+    if (cached) applyPage(0, cached);
+    else {
+      itemsNode.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>';
+      countNode.textContent = t("loadingCount");
+    }
+    try {
+      await fetchPage(0, priorities, token);
+    } catch (error) {
+      if (error.name === "AbortError") return;
+      if (token !== generation) return;
+      setRefresh(cached ? "offline" : "checkConn");
+      if (!cached) itemsNode.innerHTML = `<div class="error">${t("loadFail")}</div>`;
+      console.error("Inventory load failed", error);
+    } finally {
+      if (token === generation) {
+        busy = false;
+        render();
+      }
+    }
+  }
+
+  function applyFilters(options = {}) {
+    clearTimeout(debounceTimer);
+    searchQuery = searchNode.value.trim();
+    resetAndLoad({ ...options, learnQuery: Boolean(searchQuery) && Boolean(options.learnQuery) });
+  }
+
+  async function loadNext() {
+    if (busy || nextOffset === null) return;
+    const offset = nextOffset;
+    const token = generation;
+    const prefs = priorities;
+    busy = true;
+    autoPaused = false;
+    render();
+    const cached = readCachedPage(cacheKey(offset, prefs));
+    if (cached) applyPage(offset, cached);
+    try {
+      await fetchPage(offset, prefs, token);
+    } catch (error) {
+      if (error.name === "AbortError") return;
+      if (token === generation) autoPaused = true;
+      if (token === generation) setRefresh(cached ? "savedShown" : "nextFail");
+      console.error("Next inventory page failed", error);
+    } finally {
+      if (token === generation) { busy = false; render(); }
+    }
+  }
+
+  let observer;
+  function observeSentinel() {
+    if (!("IntersectionObserver" in window)) {
+      const sentinel = document.getElementById("load-sentinel");
+      if (sentinel) sentinel.outerHTML = '<button class="filter" id="load-more" style="grid-column:1/-1;margin:8px auto">' + t("showMore") + '</button>';
+      return;
+    }
+    if (!observer) observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) loadNext();
+    }, { rootMargin: "500px 0px" });
+    observer.disconnect();
+    const sentinel = document.getElementById("load-sentinel");
+    if (sentinel) observer.observe(sentinel);
+  }
+
+  document.querySelectorAll(".filter").forEach((button) => button.addEventListener("click", () => {
+    if (button.dataset.season) {
+      seasonFilter = button.dataset.season;
+      document.querySelectorAll("[data-season]").forEach((entry) => entry.setAttribute("aria-pressed", String(entry === button)));
+      return applyFilters();
+    }
+    if (button.dataset.radius) {
+      radiusFilter = button.dataset.radius === "all" ? null : Number(button.dataset.radius);
+      document.querySelectorAll("[data-radius]").forEach((entry) => entry.setAttribute("aria-pressed", String(entry === button)));
+      return applyFilters({ learnRadius: radiusFilter });
+    }
+  }));
+
+  searchNode.addEventListener("input", () => {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      searchQuery = searchNode.value.trim();
+      resetAndLoad({ learnQuery: Boolean(searchQuery) });
+    }, 320);
+  });
+
+  itemsNode.addEventListener("click", (event) => {
+    if (event.target.closest("#load-more, #retry-next")) loadNext();
+  });
+
+  applyStatic();
+  resetAndLoad();
+})();
