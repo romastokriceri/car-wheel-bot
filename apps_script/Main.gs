@@ -26,7 +26,7 @@ function onEdit(e) {
      if (!isSoldStatus(value)) dateCell.setValue("");
    }
    syncStatusToTwinSheet_(SOURCE, row, value);
-   try { colorSourceStatusRow_(sheet, row, value); } catch (cErr) {}
+   trackGreySale_(e.source, sheet, row, SOURCE, e.oldValue, value);
  }
 
  // ── 2. Автодата та синхронізація для листа ДИСКІВ ──
@@ -45,7 +45,7 @@ function onEdit(e) {
    }
    if (statusChanged) {
      syncStatusToTwinSheet_(SOURCE_DISKS, row, value);
-     try { colorSourceStatusRow_(sheet, row, value); } catch (cErr2) {}
+     trackGreySale_(e.source, sheet, row, SOURCE_DISKS, e.oldValue, value);
    }
  }
 
@@ -266,12 +266,10 @@ function syncKomplettStatuses() {
    if (statusLabelUk(twin.status) !== winner || statusLabelUk(dStatus) !== winner || !dStatus || !twin.status) {
      if (String(tiresSheet.getRange(twin.row, T_STATUS + 1).getValue()) !== winner) {
        tiresSheet.getRange(twin.row, T_STATUS + 1).setValue(winner);
-       try { colorSourceStatusRow_(tiresSheet, twin.row, winner); } catch (e1) {}
        synced++;
      }
      if (String(disksSheet.getRange(dRow, D_STATUS + 1).getValue()) !== winner) {
        disksSheet.getRange(dRow, D_STATUS + 1).setValue(winner);
-       try { colorSourceStatusRow_(disksSheet, dRow, winner); } catch (e2) {}
        if (!dStatus) filledEmpty++;
        else synced++;
      }
@@ -453,23 +451,17 @@ function archiveSoldAll() {
 //  🔧 МЕНЮ
 // =============================================================================
 function onOpen() {
+ // Аркуш «Бухгалтерія» створюється автоматично при відкритті таблиці.
  try { ensureAccountingSheet(); } catch (e) {}
  var menu = SpreadsheetApp.getUi().createMenu("🔧 Reifen-Tools")
    .addItem("📦 Архівувати продані (шини + диски)", "archiveSoldAll")
    .addItem("📊 Оновити Dashboard", "updateDashboard")
    .addItem("💶 Синхронізувати ціни (Tires → Диски)", "syncAllDiskPricesFromTires")
-   .addItem("🔗 Синхронізувати статуси комплектів", "syncKomplettStatuses")
-   .addItem("📒 Створити аркуш Бухгалтерія", "ensureAccountingSheet")
-   .addItem("🎨 Перефарбувати статуси (сірий/продано…)", "colorAllStatusRows");
+   .addItem("🔗 Синхронізувати статуси комплектів", "syncKomplettStatuses");
 
- if (typeof syncAllToUnified === "function") {
-   menu.addItem("🔄 Синхронізувати → Зведена_База", "syncAllToUnified");
- }
  if (typeof oneTimeSyncToWebsite === "function") {
    menu.addItem("🌐 Оновити Шини_сайт", "oneTimeSyncToWebsite");
  }
- menu.addItem("⏱ Увімкнути автооновлення сайту (5 хв)", "setupWebsiteSyncTrigger");
 
  menu.addToUi();
 }
-

@@ -741,6 +741,7 @@ def _row_searchable_felgen(row: dict) -> str:
         str(row.get("ID",     "")),
         str(row.get("Marke",  "") or row.get("Марка",  "")),
         str(row.get("Modell", "") or row.get("Модель", "")),
+        str(row.get("Reifen", "")),   # у листі «Диски» марка часто в колонці Reifen (як у _normalize_felgen_row)
         str(row.get("Größe",  "") or row.get("Grosse", "") or row.get("Breite", "")),
         str(row.get("PCD",    "")),
         str(row.get("Zoll",   "")),
@@ -837,6 +838,15 @@ def _expand_query(q_raw: str) -> list[str]:
 # не знайденим. Стосується ТІЛЬКИ буквених токенів (бренд/модель/сезон) —
 # див. _token_match_score.
 _MIN_TOKEN_SCORE = 60
+# Текстові токени (бренд/модель) без точного підрядка: допускаємо лише одруки (похожість ≥ 80%).
+_MIN_FUZZY_RATIO = 80
+# Скільки лотів показуємо у одній видачі пошуку.
+MAX_FIND_RESULTS = 10
+# Слова, які означають ТИП (диски), а не текст для пошуку в полях — вони не мають
+# бути обов'язковими для збігу (ГС додає «felgen» для «з дисками»), а лише підвищують диски.
+_FELGEN_QUERY_WORDS = frozenset({
+    "felgen", "felge", "диск", "диски", "дисками", "дисків", "диска", "disk", "disks", "wheel", "wheels",
+})
 
 _DIGIT_RE   = re.compile(r"\d")
 _R_DIAM_RE  = re.compile(r"^r(\d{2,3}[a-z]*)$")
@@ -877,10 +887,14 @@ def _token_match_score(token: str, searchable: str) -> float:
         return 0.0
     if token in searchable:
         return 100.0
+    # Короткі токени (<4 символів) — тільки точний підрядок: fuzzy на них дає випадкові збіги.
+    if len(token) < 4:
+        return 0.0
     words = searchable.split()
     if not words:
         return 0.0
-    return max(fuzz.partial_ratio(token, w) for w in words)
+    best = max(fuzz.ratio(token, w) for w in words)
+    return best if best >= _MIN_FUZZY_RATIO else 0.0
 
 
 def _min_matched_required(tokens: list[str]) -> int:
@@ -896,7 +910,9 @@ def _min_matched_required(tokens: list[str]) -> int:
     """
     if not tokens:
         return 0
-    return max(1, math.ceil(len(tokens) / 2))
+    # Суворо: до 3 токенів — мають збігтись ВСІ; для довших запитів — всі, крім одного.
+    n = len(tokens)
+    return n if n <= 3 else n - 1
 
 
 def _row_match(tokens: list[str], searchable: str) -> tuple[bool, float, int]:
@@ -967,8 +983,16 @@ def search_tires(query: str) -> list[dict]:
 
     # Підміна сезонних аліасів на німецькі значення
     normalized_tokens: list[str] = []
+    want_felgen = False
     for t in tokens:
-        normalized_tokens.append(_SAISON_ALIASES.get(t, _STATUS_ALIASES.get(t, t)))
+        mapped = _SAISON_ALIASES.get(t, _STATUS_ALIASES.get(t, t))
+        if mapped in _FELGEN_QUERY_WORDS:
+            want_felgen = True   # це тип, а не текст для збігу
+            continue
+        normalized_tokens.append(mapped)
+
+    if not normalized_tokens and not want_felgen:
+        return []
 
     seen_ids: set[str] = set()
     direct_results: list[dict] = []
@@ -994,7 +1018,7 @@ def search_tires(query: str) -> list[dict]:
     # ── 1. Шукаємо в Tires ───────────────────────────────────────────────────
     try:
         sheet = _get_sheet()
-        tires_rows = _safe_get_all_rows(sheet)
+        tires_rows = _safe_get_all_rows(sheet) if normalized_tokens else []
         for row in tires_rows:
             searchable = _row_searchable_tires(row)
             full_match, total, matched = _row_match(normalized_tokens, searchable)
@@ -1013,7 +1037,7 @@ def search_tires(query: str) -> list[dict]:
 
     # ── 2. Шукаємо в Диски ───────────────────────────────────────────────────
     # Пропускаємо якщо запит суто сезонний (зима/літо) — дисків це не стосується
-    season_only = all(t in _SAISON_ALIASES.values() for t in normalized_tokens)
+    season_only = bool(normalized_tokens) and all(t in _SAISON_ALIASES.values() for t in normalized_tokens)
     if not season_only:
         try:
             client = _get_client()
@@ -1037,7 +1061,13 @@ def search_tires(query: str) -> list[dict]:
 
     # Сортуємо: повні збіги перші (за спаданням score), потім часткові
     # (за спаданням кількості знайдених токенів, тоді за score).
-    scored_results.sort(key=lambda r: (not r[0], -r[2], -r[1]))
+    def _felgen_boost(item: dict) -> int:
+        # «з дисками»: спочатку диски та комплекти, потім решта
+        if want_felgen and (item.get("item_type") == "felgen" or item.get("felgen")):
+            return 0
+        return 1
+
+    scored_results.sort(key=lambda r: (_felgen_boost(r[3]), not r[0], -r[2], -r[1]))
     results = direct_results + [r[3] for r in scored_results]
 
     logger.info(
@@ -1058,7 +1088,121 @@ def _md_escape(text: str) -> str:
     return text
 
 
-def format_find_results(query: str, results: list[dict] | None = None) -> str:
+_STATUS_ICON = {"lager": "✅", "grau": "🩶", "verkauft": "🔴", "pending": "⏳"}
+
+
+def _status_text(raw: str) -> str:
+    """Статус завжди видно: у лотів без статусу пишемо явно, щоб не було запитань."""
+    c = canon_status(raw)
+    if not c:
+        return "⚪ без статусу"
+    return f"{_STATUS_ICON.get(c, '▫️')} {_md_escape(status_label_uk(raw))}"
+
+
+def format_lot_line(t: dict) -> str:
+    """
+    Один лот — один абзац, завжди в однаковому порядку полів:
+      шина:  Марка · DOT · розмір (сезон) · мм профілю · ціна · к-сть · статус · ID
+      диск:  Марка · розмір (J, R) · PCD · ET · DIA · ціна · к-сть · статус · ID
+    Порожні поля показуємо як «—», щоб бачити, що саме не заповнено.
+    """
+    def val(key: str, default: str = "—") -> str:
+        s = str(t.get(key, "") or "").strip()
+        return _md_escape(s) if s else default
+
+    marke = val("marke", "?")
+    preis = str(t.get("preis", "") or "").strip()
+    price = f"💶 {_md_escape(preis)}" if preis else "💶 —"
+    set_n = str(t.get("set", "") or "").strip()
+    qty = f"{_md_escape(set_n)} шт" if set_n else "? шт"
+    status = _status_text(t.get("status", ""))
+    tid = str(t.get("id", "?")).strip() or "?"
+
+    if t.get("item_type") == "felgen":
+        width = val("grosse", "")
+        zoll = str(t.get("zoll", "") or "").strip()
+        size = " ".join(x for x in (width, f"R{_md_escape(zoll)}" if zoll else "") if x) or "—"
+        pcd = f"PCD {val('pcd')}"
+        et = f"ET{val('et')}"
+        dia = f"DIA {_md_escape(str(t['dia']))}" if t.get("dia") else ""
+        parts = [f"🔩 *{marke}*", size, pcd, et]
+        if dia:
+            parts.append(dia)
+        parts += [price, qty, status, f"`{tid}`"]
+    else:
+        size = _md_escape(join_grosse(str(t.get("grosse", "")), str(t.get("felgentyp", "")))) or "—"
+        emoji = _SAISON_EMOJI.get(t.get("saison", ""), "")
+        profil = str(t.get("profil_mm", "") or "").strip()
+        parts = [
+            f"🛞 *{marke}*",
+            f"DOT {val('dot')}",
+            f"{size} {emoji}".strip(),
+            f"{_md_escape(profil)} мм" if profil else "— мм",
+            price, qty, status, f"`{tid}`",
+        ]
+    return " · ".join(parts)
+
+
+def format_find_results(query: str, results: list[dict] | None = None, limit: int = MAX_FIND_RESULTS) -> str:
+    """
+    Текст відповіді пошуку по складу (той самий формат, що й голосовий пошук).
+    Показує не більше `limit` лотів; якщо results=None — викликає search_tires(query).
+    """
+    if results is None:
+        results = search_tires(query)
+    safe_query = _md_escape(query)
+    if not results:
+        return f"❌ *Не знайдено:* `{safe_query}`\n\nСпробуй інший запит."
+
+    total = len(results)
+    shown = results[:limit]
+    head = f"🔍 *Знайдено {total}* для `{safe_query}`"
+    if total > limit:
+        head += f" — показую перші {limit}"
+    parts = [head + ":"] + [format_lot_line(t) for t in shown]
+    if total > limit:
+        parts.append(f"_…ще {total - limit}. Уточни запит: розмір, сезон, марку._")
+    return "\n\n".join(parts)
+
+
+_TIRE_SIZE_RE = re.compile(r"(\d{3})\s*/\s*(\d{2})\s*(?:z?r|-)?\s*(\d{2})\s*(c?)", re.IGNORECASE)
+
+
+def _tire_size_key(text: str):
+    """'205/55 R16' → ('205','55','16', False); вантажні 'R16C' мають True на кінці."""
+    m = _TIRE_SIZE_RE.search(_norm_size(text or ""))
+    if not m:
+        return None
+    return (m.group(1), m.group(2), m.group(3), bool(m.group(4)))
+
+
+def find_tires_for_sizes(sizes: list[str]) -> list[dict]:
+    """
+    Шини зі складу за списком розмірів («205/55 R16»). Продані / «немає на складі» виключаються,
+    активні йдуть перед сірими.
+    """
+    wanted = {k for k in (_tire_size_key(s) for s in sizes) if k}
+    if not wanted:
+        return []
+    try:
+        rows = _safe_get_all_rows(_get_sheet())
+    except Exception as e:
+        logger.error(f"find_tires_for_sizes: {e}", exc_info=True)
+        return []
+    out: list[dict] = []
+    for row in rows:
+        norm = _normalize_row(row)
+        if not norm.get("id") or _is_unavailable(norm):
+            continue
+        key = _tire_size_key(join_grosse(norm.get("grosse", ""), norm.get("felgentyp", "")))
+        if key in wanted:
+            out.append(norm)
+    rank = {"lager": 0, "": 1, "pending": 1, "grau": 2}
+    out.sort(key=lambda t: rank.get(canon_status(t.get("status", "")), 3))
+    return out
+
+
+def _format_find_results_legacy(query: str, results: list[dict] | None = None) -> str:
     """
     Текст відповіді пошуку по складу (той самий формат, що й кнопка «Пошук»).
     Якщо results=None — викликає search_tires(query).

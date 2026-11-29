@@ -93,7 +93,7 @@ async function fillDraft(draft) {
     draft.title,
     "INPUT"
   );
-    const descOk = fillText(
+  const descOk = fillText(
     ['textarea[name*="desc" i]', "textarea#description", 'textarea[placeholder*="Beschreib" i]'],
     /beschreib/i,
     draft.description,
@@ -120,6 +120,29 @@ async function fillDraft(draft) {
   return { titleOk, descOk, priceOk, zipOk, photos };
 }
 
+async function importClipboardDraft() {
+  let text;
+  try {
+    text = await navigator.clipboard.readText();
+  } catch (e) {
+    return { ok: false, msg: "Немає доступу до буфера: " + e.message };
+  }
+
+  let draft;
+  try {
+    draft = JSON.parse(text);
+  } catch (e) {
+    return { ok: false, msg: "У буфері не JSON. Скопіюйте чернетку з Telegram ще раз." };
+  }
+
+  if (!draft || typeof draft !== "object" || !draft.title) {
+    return { ok: false, msg: "JSON без поля title. Перевірте чернетку." };
+  }
+
+  await chrome.storage.local.set({ kaDraft: draft });
+  return { ok: true, title: draft.title };
+}
+
 function ensureBar() {
   if (document.getElementById("carwheel-ka-bar")) return;
   const bar = document.createElement("div");
@@ -132,10 +155,11 @@ function ensureBar() {
     '<button id="carwheel-ka-fill" style="padding:6px 10px;border:0;border-radius:8px;cursor:pointer;margin-right:6px">Заповнити</button>' +
     '<button id="carwheel-ka-copy" style="padding:6px 10px;border:0;border-radius:8px;cursor:pointer">JSON</button>';
   document.body.appendChild(bar);
+
   document.getElementById("carwheel-ka-fill").addEventListener("click", async () => {
     const { kaDraft } = await chrome.storage.local.get("kaDraft");
     if (!kaDraft) {
-      alert("Немає чернетки. Відкрий іконку розширення і завантаж ka_XXXX.json з Telegram.");
+      alert("Немає чернетки. Натисніть «JSON» після копіювання з Telegram.");
       return;
     }
     const r = await fillDraft(kaDraft);
@@ -148,18 +172,14 @@ function ensureBar() {
       "\n\nПеревір категорію і оплати буст сам."
     );
   });
+
   document.getElementById("carwheel-ka-copy").addEventListener("click", async () => {
-    const { kaDraft } = await chrome.storage.local.get("kaDraft");
-    if (!kaDraft) {
-      alert("Немає чернетки.");
+    const r = await importClipboardDraft();
+    if (!r.ok) {
+      alert(r.msg + "\n\nПопередня чернетка збережена.");
       return;
     }
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(kaDraft));
-      alert("JSON у буфері");
-    } catch (e) {
-      alert("Не вдалось скопіювати");
-    }
+    alert("Чернетку збережено:\n" + r.title);
   });
 }
 

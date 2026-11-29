@@ -43,7 +43,7 @@ from cloudinary_handler import (
     list_all_tire_resources,
     delete_all_photos,
 )
-from config import ALLOWED_USER_IDS, BOT_USERNAME, SITE_URL, TELEGRAM_BOT_TOKEN
+from config import ALLOWED_USER_IDS, BOT_USERNAME, MAX_VISION_PHOTOS, SITE_URL, TELEGRAM_BOT_TOKEN
 from image_processor import (
     process_photo_bytes,
     process_photo_from_url,
@@ -83,6 +83,7 @@ from valuation import (
     market_search_urls,
 )
 from vision import analyze_tire_photo, format_tire_summary, format_disk_summary, format_komplett_summary
+from search_router import smart_search
 from voice_handler import handle_voice, voice_confirm_callback
 from wheel_database import (
     format_car_search_report,
@@ -341,9 +342,6 @@ def main_menu_keyboard() -> InlineKeyboardMarkup:
             InlineKeyboardButton("🔍 Пошук", callback_data="menu_find"),
             InlineKeyboardButton("ℹ️ Склад / фото", callback_data="menu_info"),
         ],
-        [
-            InlineKeyboardButton("🔩 Диски / авто / ID", callback_data="menu_disks"),
-        ],
     ])
 
 
@@ -536,26 +534,19 @@ async def menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     if data == "menu_back":
         await show_main_menu(update)
 
-    elif data in ("menu_disks", "menu_car", "menu_fitment"):
-        ctx.user_data["awaiting"] = "disk_search"
-        await _safe_edit(
-            query,
-            "🔩 *Пошук дисків*\n\n"
-            "Введи ID диска, параметри диска або назву авто:\n"
-            "`0081` · `5x112 ET40 R18` · `Golf 7` · `BMW 3er E46`\n\n"
-            "Також можна шукати за маркою, розміром чи іншими значеннями.",
-            parse_mode="Markdown",
-            reply_markup=back_keyboard(),
-        )
-
-    elif data == "menu_find" or data == "menu_stock":
+    elif data in ("menu_find", "menu_stock", "menu_disks", "menu_car", "menu_fitment"):
         # menu_stock лишається тут для сумісності зі старими inline-клавіатурами,
         # що вже висять у чатах користувачів — раніше це був окремий (гірший) пошук,
         # тепер обидва ведуть в один об'єднаний _do_find.
         ctx.user_data["awaiting"] = "find"
         await _safe_edit(
             query,
-            "🔍 Введи запит:\n`225/45 R17`, `Michelin зима`, `17 літо`",
+            "🔍 *Пошук*\n\n"
+            "Введи що завгодно — я сам розберусь:\n"
+            "• розмір / сезон: `225/45 R17`, `Michelin зима`\n"
+            "• ID: `0081`\n"
+            "• авто: `Golf 7`, `Fiat Panda` — покажу дані авто, потім диски та шини зі складу\n"
+            "• параметри диска: `5x112 ET40 R18`",
             parse_mode="Markdown",
             reply_markup=back_keyboard(),
         )
@@ -873,33 +864,31 @@ async def awaiting_text_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE) 
 
 async def _do_find(msg, query: str) -> None:
     """Єдина точка входу для пошуку по складу (шини + диски) — той самий текст, що й ГС-пошук."""
-    text = format_find_results(query)
-    await msg.reply_text(
-        text,
-        parse_mode="Markdown",
-        reply_markup=InlineKeyboardMarkup([[
-            InlineKeyboardButton("🔍 Шукати ще", callback_data="menu_find"),
-            InlineKeyboardButton("◀️ Меню",      callback_data="menu_back"),
-        ]]),
-    )
+    chunks = await asyncio.to_thread(smart_search, query)
+    kb = InlineKeyboardMarkup([[
+        InlineKeyboardButton("🔍 Шукати ще", callback_data="menu_find"),
+        InlineKeyboardButton("◀️ Меню",      callback_data="menu_back"),
+    ]])
+    for i, text in enumerate(chunks):
+        markup = kb if i == len(chunks) - 1 else None
+        try:
+            await msg.reply_text(text, parse_mode="Markdown", disable_web_page_preview=True, reply_markup=markup)
+        except Exception as exc:  # крива розмітка — шлемо без форматування
+            logger.warning("Markdown у відповіді пошуку не прийнято (%s), шлю без форматування", exc)
+            await msg.reply_text(text.replace("*", "").replace("`", ""), disable_web_page_preview=True, reply_markup=markup)
 
 
 async def _do_car(msg, query: str) -> None:
-    found, is_exact = search_by_car(query)
-    text = format_car_search_report(query, found, is_exact)
-    await msg.reply_text(
-        text,
-        parse_mode="Markdown",
-        disable_web_page_preview=True,
-        reply_markup=InlineKeyboardMarkup([[
-            InlineKeyboardButton("🚗 Шукати ще", callback_data="menu_car"),
-            InlineKeyboardButton("◀️ Меню",      callback_data="menu_back"),
-        ]]),
-    )
+    await _do_find(msg, query)
 
 
 async def _do_disk_search(msg, query: str) -> None:
-    """Єдина точка пошуку диска: ID, складські значення, параметри або авто."""
+    """Збережено для сумісності: раніше окремий пошук дисків, тепер єдиний пошук (search_router.smart_search)."""
+    await _do_find(msg, query)
+
+
+async def _do_disk_search_legacy(msg, query: str) -> None:
+    """(не використовується) Стара логіка окремого пошуку дисків — можна видалити."""
     raw = query.strip()
     if raw.isdigit():
         from sheets import get_felgen_by_id
@@ -1709,6 +1698,21 @@ async def _extract_photo_bytes(update: Update) -> bytes | None:
     return bytes(await tg_file.download_as_bytearray())
 
 
+async def _warn_photo_limit(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    """Одне попередження на лот, коли фото більше, ніж MAX_VISION_PHOTOS (раніше зайві мовчки ігнорувались)."""
+    if ctx.user_data.get("_photo_limit_warned"):
+        return
+    ctx.user_data["_photo_limit_warned"] = True
+    try:
+        await update.effective_message.reply_text(
+            f"⚠️ Максимум {MAX_VISION_PHOTOS} фото на лот — зайві пропускаю. "
+            "Натисни *Аналізувати* або прибери непотрібні.",
+            parse_mode="Markdown",
+        )
+    except Exception as e:
+        logger.warning("Не вдалося показати попередження про ліміт фото: %s", e)
+
+
 async def add_got_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     """Отримуємо перше фото — зберігаємо і питаємо чи є ще."""
     if not _is_allowed(update):
@@ -1725,17 +1729,19 @@ async def add_got_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         # Media-group photos can arrive in quick succession. Serialize state
         # updates so all of them edit the same prompt instead of sending copies.
         raw: list[bytes] = ctx.user_data.setdefault("photos_bytes", [])
-        if len(raw) < 4:
+        if len(raw) < MAX_VISION_PHOTOS:
             raw.append(photo_bytes)
             if len(raw) == 1:
                 ctx.user_data["photo_bytes"] = photo_bytes
             ctx.user_data.setdefault("photos_vision", []).append(vis_bytes)
+        else:
+            await _warn_photo_limit(update, ctx)
         await _update_add_photo_prompt(update, ctx, len(raw))
     return ADD_PHOTO_WAIT
 
 
 async def add_more_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
-    """Отримуємо 2-е, 3-є, 4-е фото."""
+    """Отримуємо 2-е й наступні фото (до MAX_VISION_PHOTOS)."""
     if not _is_allowed(update):
         return ConversationHandler.END
 
@@ -1748,9 +1754,11 @@ async def add_more_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     lock = ctx.user_data.setdefault("_add_photo_lock", asyncio.Lock())
     async with lock:
         raw: list[bytes] = ctx.user_data.setdefault("photos_bytes", [])
-        if len(raw) < 4:
+        if len(raw) < MAX_VISION_PHOTOS:
             raw.append(photo_bytes)
             ctx.user_data.setdefault("photos_vision", []).append(vis_bytes)
+        else:
+            await _warn_photo_limit(update, ctx)
         await _update_add_photo_prompt(update, ctx, len(raw))
     return ADD_PHOTO_WAIT
 
@@ -2118,6 +2126,7 @@ async def add_confirm_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -
         ctx.user_data.pop("felge",            None)
         ctx.user_data.pop("photos_bytes",     None)
         ctx.user_data.pop("photos_vision",    None)
+        ctx.user_data.pop("_photo_limit_warned", None)
         ctx.user_data.pop("photo_bytes",      None)
         ctx.user_data.pop("detected_id",      None)
         ctx.user_data.pop("detected_id_source", None)
@@ -2751,7 +2760,7 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, for
 
     item_type = ctx.user_data.get("item_type", "reifen")
     price     = ctx.user_data["price"]
-    # Усі оригінали з прийому (1–4); fallback на перше photo_bytes
+    # Усі оригінали з прийому (до MAX_VISION_PHOTOS); fallback на перше photo_bytes
     intake_photos: list[bytes] = list(ctx.user_data.get("photos_bytes") or [])
     if not intake_photos and ctx.user_data.get("photo_bytes"):
         intake_photos = [ctx.user_data["photo_bytes"]]

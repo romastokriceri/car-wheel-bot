@@ -33,7 +33,7 @@ from typing import Any
 from openai import OpenAI, APIConnectionError, APITimeoutError, InternalServerError, RateLimitError
 from PIL import Image, ImageOps
 
-from config import (OMNIROUTER_API_KEY, OMNIROUTER_BASE_URL, VISION_COLLAGE,
+from config import (MAX_VISION_PHOTOS, OMNIROUTER_API_KEY, OMNIROUTER_BASE_URL, VISION_COLLAGE,
                     VISION_MODEL, VISION_PRO_MODEL, VISION_PARSE_MODEL)
 
 logger = logging.getLogger(__name__)
@@ -238,7 +238,7 @@ _PROMPT_VISION = """\
 Ти — технічний експерт з автомобільних дисків та шин.
 Тобі надано {n} фото одного і того ж колеса/шини з різних ракурсів{collage_note}.
 Зістав усі кадри разом і розкажи ВСЕ що бачиш.
-Нумеруй вихідні фото від 1 у порядку отримання. Якщо це колаж 2×2, індекси йдуть
+Нумеруй вихідні фото від 1 у порядку отримання. Якщо це колаж-сітка, індекси йдуть
 зліва направо, згори вниз. Окремо вкажи номери кадрів, де головний об'єкт —
 картка/етикетка/стікер, а не фото самого товару: такі кадри потрібні для OCR,
 але їх не треба завантажувати в галерею товару. Якщо етикетка лише невелика
@@ -625,11 +625,12 @@ async def _run_pipeline(photos_raw: list[bytes], vision_model: str) -> dict:
         and "pro" not in vision_model.lower()
     )
     if use_collage:
-        from image_processor import compose_vision_contact_sheet
+        from image_processor import collage_grid, compose_vision_contact_sheet
         sheet = await asyncio.to_thread(compose_vision_contact_sheet, photos_raw)
         images = [await asyncio.to_thread(_enhance_for_ocr, Image.open(io.BytesIO(sheet)))]
+        _cols, _rows = collage_grid(n_src)
         collage_note = (
-            f" (усі {n_src} кадри зведені в ОДИН колаж 2×2; читай кожну клітинку окремо)"
+            f" (усі {n_src} кадри зведені в ОДИН колаж-сітку {_cols}×{_rows}; читай кожну клітинку окремо)"
         )
         logger.info("Vision: колаж з %d фото → 1 зображення (%s)", n_src, vision_model)
     else:
@@ -754,7 +755,7 @@ async def analyze_tire_photo(photo_bytes: bytes | list[bytes]) -> dict:
     Швидкий аналіз через налаштовану Gemini Flash (за замовчуванням).
     Приймає 1–4 фото. Повертає dict з _type або {} при помилці.
     """
-    photos_raw = [photo_bytes] if isinstance(photo_bytes, bytes) else list(photo_bytes[:4])
+    photos_raw = [photo_bytes] if isinstance(photo_bytes, bytes) else list(photo_bytes[:MAX_VISION_PHOTOS])
     try:
         return await _run_pipeline(photos_raw, VISION_MODEL)
     except json.JSONDecodeError as e:
@@ -770,7 +771,7 @@ async def analyze_tire_photo_pro(photo_bytes: bytes | list[bytes]) -> dict:
     Точний аналіз через налаштовану модель вищої якості (повільно, ~1–3 хв).
     Викликається вручну через кнопку '🧠 Передумати Pro'.
     """
-    photos_raw = [photo_bytes] if isinstance(photo_bytes, bytes) else list(photo_bytes[:4])
+    photos_raw = [photo_bytes] if isinstance(photo_bytes, bytes) else list(photo_bytes[:MAX_VISION_PHOTOS])
     try:
         return await _run_pipeline(photos_raw, VISION_PRO_MODEL)
     except json.JSONDecodeError as e:

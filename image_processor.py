@@ -110,13 +110,26 @@ def prepare_for_vision(photo_bytes: bytes) -> bytes:
         return photo_bytes   # fallback — оригінал краще ніж нічого
 
 
-def compose_vision_contact_sheet(photos: list[bytes], cell: int = 768) -> bytes:
+def collage_grid(n: int) -> tuple[int, int]:
+    """(cols, rows) для колажа з n кадрів: 1→1×1, 2→2×1, 3–4→2×2, 5–9→3×N."""
+    if n <= 1:
+        return 1, 1
+    if n == 2:
+        return 2, 1
+    if n <= 4:
+        return 2, 2
+    return 3, (n + 2) // 3
+
+
+def compose_vision_contact_sheet(photos: list[bytes], cell: int | None = None, max_photos: int = 9) -> bytes:
     """
-    2×2 колаж для Gemini: кілька ракурсів як ОДНЕ зображення (дешевше/швидше).
+    Колаж для Gemini: кілька ракурсів як ОДНЕ зображення (дешевше/швидше). Сітка залежить від кількості (collage_grid).
     PDF не вигідніший — API все одно тарифікує сторінки як окремі кадри.
     """
     thumbs: list[Image.Image] = []
-    for b in photos[:4]:
+    # Для 5+ кадрів клітинка менша, щоб колаж не вийшов за ~2048 px і не стискався потім.
+    cell = cell or (768 if len(photos[:max_photos]) <= 4 else 640)
+    for b in photos[:max_photos]:
         try:
             img = _to_rgb(_open(b))
         except Exception:
@@ -128,8 +141,7 @@ def compose_vision_contact_sheet(photos: list[bytes], cell: int = 768) -> bytes:
     if len(thumbs) == 1:
         return _to_jpeg(thumbs[0], quality=80)
 
-    cols = 2
-    rows = 2 if len(thumbs) > 2 else 1
+    cols, rows = collage_grid(len(thumbs))
     canvas = Image.new("RGB", (cols * cell, rows * cell), (18, 18, 18))
     for i, img in enumerate(thumbs):
         x = (i % cols) * cell + (cell - img.width) // 2

@@ -118,22 +118,6 @@ var UNIFIED_COLS = {
  PHOTO: UNIFIED_PHOTO
 };
 
-var STATUS_COLORS = {
- "Доступно":     "#2e7d32",
- "lager":        "#2e7d32",
- "Продано":      "#ffcdd2",
- "verkauft":     "#ffcdd2",
- "В очікуванні": "#fff9c4",
- "pending":      "#fff9c4",
- "Сірий":        "#c4c7c5",
- "grau":         "#c4c7c5",
- "В резерві":    "#c4c7c5",
-};
-
-// Фарбуємо статус лише до Notiz (U/R); цінові колонки далі не чіпаємо.
-var STATUS_COLOR_LAST_COL_TIRES = T_PHOTO + 1;  // U
-var STATUS_COLOR_LAST_COL_DISKS = D_PHOTO + 1;  // R
-
 
 var K_ID          = 1;
 var K_NAME        = 2;

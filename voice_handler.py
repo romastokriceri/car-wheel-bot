@@ -606,9 +606,10 @@ async def _voice_pipeline(
     intent.seller = seller
 
     if intent.kind == "search" and intent.ok and intent.search_query:
-        from sheets import format_find_results
+        from search_router import smart_search
         header = format_intent(intent, None)
-        body = await asyncio.to_thread(format_find_results, intent.search_query)
+        chunks = await asyncio.to_thread(smart_search, intent.search_query)
+        body = chunks[0]
         await status_msg.edit_text(
             f"{header}\n\n{body}",
             parse_mode="Markdown",
@@ -617,6 +618,11 @@ async def _voice_pipeline(
                 InlineKeyboardButton("◀️ Меню", callback_data="menu_back"),
             ]]),
         )
+        for extra in chunks[1:]:   # довга відповідь (авто + диски + шини) — решту окремими повідомленнями
+            try:
+                await status_msg.reply_text(extra, parse_mode="Markdown", disable_web_page_preview=True)
+            except Exception:
+                await status_msg.reply_text(extra.replace("*", "").replace("`", ""))
         return
 
     tire = None

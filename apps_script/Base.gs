@@ -106,18 +106,6 @@ function checkAndCreateUnifiedSheet(ss) {
  return initUnifiedSheet(ss || SpreadsheetApp.getActiveSpreadsheet());
 }
 
-// ── КОЛЬОРУВАННЯ РЯДКІВ ──────────────────────────────────────────────────────
-function colorUnifiedRow(sheet, rowNum, status) {
- var label = statusLabelUk(status);
- var bg = STATUS_COLORS[label] || STATUS_COLORS[canonStatus(status)] || null;
- sheet.getRange(rowNum, 1, 1, 18).setBackground(bg).setFontColor(null).setFontWeight("normal");
- if (bg) sheet.getRange(rowNum, 1).setFontWeight("bold").setHorizontalAlignment("center");
-}
-
-function _colorUnifiedRow(sheet, row, status) {
- colorUnifiedRow(sheet, row, status);
-}
-
 // =============================================================================
 //  🔄 ГОЛОВНА ФУНКЦІЯ СИНХРОНІЗАЦІЇ
 // =============================================================================
@@ -176,8 +164,6 @@ function syncAllToUnified() {
  for (var i = 0; i < toAppend.length; i++) {
    var rowNum = i + 3;
    var status = String(toAppend[i][UNIFIED_STATUS]).trim();
-   colorUnifiedRow(unified, rowNum, status);
-
    var preis = parsePrice(toAppend[i][UNIFIED_PREIS]);
    if (isSoldStatus(status) && preis === 0) {
      unified.getRange(rowNum, UNIFIED_PREIS + 1)

@@ -78,6 +78,12 @@ VISION_PRO_MODEL = _normalize_gemini_model(VISION_PRO_MODEL)
 VISION_PARSE_MODEL = _normalize_gemini_model(VISION_PARSE_MODEL)
 VALUATION_MODEL = _normalize_gemini_model(VALUATION_MODEL)
 ANTHROPIC_API_KEY = os.environ["ANTHROPIC_API_KEY"]
+# Скільки фото одного лота приймаємо й віддаємо у Vision (раніше було жорстко 4).
+# 2–9: колаж стає сіткою (2×2 до 4 фото, далі 3×N). Більше 9 — не підтримується.
+try:
+    MAX_VISION_PHOTOS = max(1, min(9, int(os.environ.get("MAX_VISION_PHOTOS", "8"))))
+except ValueError:
+    MAX_VISION_PHOTOS = 8
 # 2+ фото → один колаж у Flash (1 картинка в білінг). Pro лишає окремі кадри.
 VISION_COLLAGE = os.environ.get("VISION_COLLAGE", "1").strip().lower() not in (
     "0", "false", "no", "off",

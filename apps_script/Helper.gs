@@ -4,8 +4,8 @@
 
 function canonStatus(raw) {
   var s = String(raw || "").trim().toLowerCase();
-  // Порожній = «нульовий» статус (до викладки) — НЕ lager / НЕ «Доступно»
-  if (!s) return "";
+  // Порожній статус = lager («Доступно») — як було до змін
+  if (!s) return "lager";
   // «сіре/сірий/grau/gray/резерв» — також часткові збіги (dropdown інколи дає зайві пробіли/форми)
   if (["verkauft", "продано", "sold", "продан"].indexOf(s) !== -1 || s.indexOf("прода") === 0) return "verkauft";
   if (
@@ -28,49 +28,86 @@ function statusLabelUk(raw) {
   if (c === "grau")     return "Сірий";
   if (c === "pending")  return "В очікуванні";
   if (c === "lager")    return "Доступно";
-  return String(raw || "").trim();
+  return String(raw || "").trim() || "Доступно";
 }
 
-/** Фарбує рядок Tires/Диски за статусом — лише до Notiz (без Markt_*). */
-function colorSourceStatusRow_(sheet, row, status) {
-  if (!sheet || row < 3) return;
-  var name = sheet.getName();
-  var paintLast = (name === SOURCE_DISKS)
-    ? STATUS_COLOR_LAST_COL_DISKS
-    : STATUS_COLOR_LAST_COL_TIRES;
-  var sheetLast = sheet.getLastColumn();
-  var label = statusLabelUk(status);
-  var bg = STATUS_COLORS[label] || STATUS_COLORS[canonStatus(status)] || null;
-  var rng = sheet.getRange(row, 1, 1, paintLast);
-  if (bg) {
-    rng.setBackground(bg);
-  } else {
-    rng.setBackground(null);
-  }
-  // Прибрати старе «довге» фарбування з-під Markt_* і далі
-  if (sheetLast > paintLast) {
-    sheet.getRange(row, paintLast + 1, 1, sheetLast - paintLast).setBackground(null);
-  }
+// =============================================================================
+//  🩶 МІТКА «БУВ СІРИМ» — для бухгалтерії (Dashboard → «Продано сірих»)
+//  Зберігається в колонці Notiz (Tires U, Диски R) у вигляді [сірий→0003]
+//  (0003 — ID аналога з Coment) або [сірий], якщо аналог не знайдено.
+//  Notiz переїжджає в Archive / Архів_диски, тож мітка не втрачається.
+// =============================================================================
+var GREY_MARK_RE = /\s*\[сірий[^\]]*\]/g;
+
+function hasGreyMark_(note) {
+  return String(note || "").indexOf("[сірий") !== -1;
 }
 
-/** Разова / меню: перефарбувати всі рядки Tires і Диски за Status. */
-function colorAllStatusRows() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheets = [ss.getSheetByName(SOURCE), ss.getSheetByName(SOURCE_DISKS)];
-  var painted = 0;
-  for (var s = 0; s < sheets.length; s++) {
-    var sheet = sheets[s];
-    if (!sheet || sheet.getLastRow() < 3) continue;
-    var statusCol = (sheet.getName() === SOURCE) ? (T_STATUS + 1) : (D_STATUS + 1);
-    var last = sheet.getLastRow();
-    for (var r = 3; r <= last; r++) {
-      var st = sheet.getRange(r, statusCol).getValue();
-      if (!String(sheet.getRange(r, (sheet.getName() === SOURCE ? T_ID : D_ID) + 1).getValue() || "").trim()) continue;
-      colorSourceStatusRow_(sheet, r, st);
-      painted++;
+/** Шукає в Coment ID аналога, який існує в Tires (ігнорує «4 шт»). */
+function findGreyAnalogId_(comment, ownKey, tireKeys) {
+  var tokens = String(comment || "").split(/[\s,;:|()\[\]{}№#]+/).filter(Boolean);
+  var best = "", bestLen = 0;
+  for (var i = 0; i < tokens.length; i++) {
+    var digits = tokens[i].replace(/^id/i, "");
+    if (!/^\d{1,4}$/.test(digits)) continue;
+    if (/^(шт|stk|st|pcs|x)\.?$/i.test(tokens[i + 1] || "")) continue;
+    var key = padId4(digits);
+    if (key !== ownKey && tireKeys[key] && digits.length > bestLen) { best = key; bestLen = digits.length; }
+  }
+  return best;
+}
+
+/** Ставить/знімає мітку в Notiz усіх рядків Tires і Диски з цим ID. */
+function applyGreyMark_(ss, id, on, analogId) {
+  var key = idKey(id);
+  if (!key) return;
+  var mark = analogId ? "[сірий→" + analogId + "]" : "[сірий]";
+  [[SOURCE, T_ID, T_PHOTO], [SOURCE_DISKS, D_ID, D_PHOTO]].forEach(function(cfg) {
+    var sh = ss.getSheetByName(cfg[0]);
+    if (!sh || sh.getLastRow() < 3) return;
+    var ids = sh.getRange(3, cfg[1] + 1, sh.getLastRow() - 2, 1).getValues();
+    for (var i = 0; i < ids.length; i++) {
+      if (idKey(ids[i][0]) !== key) continue;
+      var cell = sh.getRange(i + 3, cfg[2] + 1);
+      var clean = String(cell.getValue() || "").replace(GREY_MARK_RE, "").trim();
+      cell.setValue(on ? (clean ? clean + " " + mark : mark) : clean);
     }
+  });
+}
+
+/**
+ * Викликається з onEdit при зміні Status (ручна правка одного рядка).
+ * сірий → Продано : дописує мітку; Продано → щось інше : знімає.
+ * e.oldValue є лише для ручної правки однієї клітинки — запис ботом через
+ * Sheets API onEdit не викликає, там мітку має ставити бот.
+ */
+function trackGreySale_(ss, sheet, row, sheetName, oldValue, newValue) {
+  if (oldValue === undefined || oldValue === null) return;
+  var wasGrey = isGrauStatus(oldValue) && String(oldValue).trim() !== "";
+  var wasSold = isSoldStatus(oldValue);
+  var isSold  = isSoldStatus(newValue);
+  if (!(wasGrey && isSold) && !(wasSold && !isSold)) return;
+
+  var idCol = (sheetName === SOURCE) ? T_ID : D_ID;
+  var id = sheet.getRange(row, idCol + 1).getValue();
+  if (wasGrey && isSold) {
+    var analog = "";
+    var tires = ss.getSheetByName(SOURCE);
+    if (tires && tires.getLastRow() >= 3) {
+      var tData = tires.getRange(3, 1, tires.getLastRow() - 2, T_COMENT + 1).getValues();
+      var keys = {}, comment = "", ownKey = idKey(id);
+      tData.forEach(function(r) {
+        var k = idKey(r[T_ID]);
+        if (!k) return;
+        keys[k] = true;
+        if (k === ownKey && !comment) comment = r[T_COMENT];
+      });
+      analog = findGreyAnalogId_(comment, ownKey, keys);
+    }
+    applyGreyMark_(ss, id, true, analog);
+  } else {
+    applyGreyMark_(ss, id, false);
   }
-  SpreadsheetApp.getUi().alert("Перефарбовано рядків: " + painted);
 }
 
 /** "195/60" + "R18" → "195/60 R18" (як join_grosse у Python). */
@@ -153,7 +190,6 @@ function syncStatusToTwinSheet_(sourceName, row, rawStatus) {
       if (String(twin.getRange(r, twinStatusCol).getValue()) !== label) {
         twin.getRange(r, twinStatusCol).setValue(label);
       }
-      try { colorSourceStatusRow_(twin, r, label); } catch (e) {}
       break;
     }
   }
@@ -299,4 +335,3 @@ function readArchiveRows(sheet, typeTag) {
 
  return result;
 }
-

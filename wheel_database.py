@@ -43,6 +43,7 @@ class WheelSpec:
     zoll:    list[int]
     width_j: tuple[float, float] = (6.0, 9.0)
     notes:   str = ""
+    tires:   list[str] = field(default_factory=list)   # типові розміри шин, напр. "205/55 R16"
 
 
 VAG_DB: list[WheelSpec] = [
@@ -1035,7 +1036,21 @@ VAG_DB: list[WheelSpec] = [
 
 # ══ Зведена база (всі авто) ════════════════════════════════════════════════════
 
-ALL_DB: list[WheelSpec] = VAG_DB
+from wheel_database_extra import EXTRA_RAW, TIRE_SIZES
+
+ALL_DB: list[WheelSpec] = VAG_DB + [
+    WheelSpec(m, pcd=pcd, et_min=et_min, et_max=et_max, dia=dia, zoll=list(zoll),
+              notes=notes, tires=list(tires))
+    for (m, pcd, et_min, et_max, dia, zoll, tires, notes) in EXTRA_RAW
+]
+
+# Для моделей з основної бази, де розмірів шин немає, підставляємо типові (з TIRE_SIZES).
+for _spec in ALL_DB:
+    if not _spec.tires:
+        for _key, _sizes in TIRE_SIZES.items():
+            if _key in _spec.model:
+                _spec.tires = list(_sizes)
+                break
 
 
 # ══ Пошук ═════════════════════════════════════════════════════════════════════
@@ -1145,6 +1160,16 @@ def format_fitment_report(
 
 import re as _re2
 
+def _word_in(word: str, name: str) -> bool:
+    """
+    Слово запиту в назві моделі. Римські цифри (vii, v, iv) — лише цілим словом, щоб «golf vii»
+    не знаходив ще й «golf viii». Інші слова — як раніше, підрядок.
+    """
+    if _re2.fullmatch(r"[ivx]+", word):
+        return bool(_re2.search(rf"(?<![a-z0-9]){word}(?![a-z0-9])", name))
+    return word in name
+
+
 def search_by_car(query: str) -> tuple[list[WheelSpec], bool]:
     """
     Шукає авто в ALL_DB за назвою (нечутливо до регістру, частковий збіг).
@@ -1193,15 +1218,36 @@ def search_by_car(query: str) -> tuple[list[WheelSpec], bool]:
     for spec in ALL_DB:
         name_lower = spec.model.lower()
         # Перевіряємо кожне слово запиту (всі мають бути присутні)
-        if words and all(w in name_lower for w in words):
+        if words and all(_word_in(w, name_lower) for w in words):
             found.append(spec)
 
     if found:
         return found, True
 
-    # Точних збігів нема — пробуємо нечіткий пошук замість порожньої відповіді
+    # Точних збігів нема — пословний нечіткий пошук (одруки на кшталт «panta» → Panda).
+    # Слово зараховується, якщо це підрядок назви або (для слів ≥4 символів) схоже на
+    # будь-яке слово назви на ≥80%. Для 1–2 слів потрібні всі, для довших — всі, крім одного.
+    if words:
+        need = len(words) if len(words) <= 2 else len(words) - 1
+        scored: list[tuple[int, int]] = []
+        for i, spec in enumerate(ALL_DB):
+            name = spec.model.lower()
+            name_tokens = [t for t in _re2.split(r"[\s/\-()]+", name) if t]
+            hit = 0
+            for w in words:
+                if _word_in(w, name):
+                    hit += 1
+                elif len(w) >= 4 and any(fuzz.ratio(w, t) >= 80 for t in name_tokens):
+                    hit += 1
+            if hit >= need and hit >= 1:
+                scored.append((hit, i))
+        if scored:
+            scored.sort(key=lambda x: (-x[0], x[1]))
+            return [ALL_DB[i] for _hit, i in scored[:5]], False
+
+    # Останній шанс: загальна схожість рядка (з вищим порогом, ніж раніше — без випадкових збігів)
     choices = {i: spec.model.lower() for i, spec in enumerate(ALL_DB)}
-    fuzzy_raw = process.extract(q, choices, scorer=fuzz.WRatio, limit=8, score_cutoff=60)
+    fuzzy_raw = process.extract(q, choices, scorer=fuzz.WRatio, limit=5, score_cutoff=78)
     fuzzy_found = [ALL_DB[key] for _matched, _score, key in fuzzy_raw]
     return fuzzy_found, False
 
@@ -1323,9 +1369,15 @@ def parse_wheel_string(s: str) -> dict | None:
     if m:
         result["et"] = int(m.group(1))
 
-    m = _re.search(r"(?:R|X\s*|J\s*|ZOLL\s*)(\d{2})", s)
-    if not m:
-        m = _re.search(r"\b(1[4-9]|2[0-4])\b", s)
+    # Zoll шукаємо в рядку БЕЗ PCD та ET: раніше «X11» з «5X112» читалось як R11.
+    rest = _re.sub(r"\d\s*X\s*\d{2,5}\.?\d*", " ", s)
+    rest = _re.sub(r"ET\s*-?\d+", " ", rest)
+    m = (
+        _re.search(r"(?<![A-Z])R\s*(\d{2})\b", rest)
+        or _re.search(r"ZOLL\s*(\d{2})\b", rest)
+        or _re.search(r"J\s*[X×]\s*(\d{2})\b", rest)
+        or _re.search(r"\b(1[3-9]|2[0-4])\b", rest)
+    )
     if m:
         result["zoll"] = int(m.group(1))
 

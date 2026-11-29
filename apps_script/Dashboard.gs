@@ -23,6 +23,8 @@ function updateDashboard() {
  dash.clearFormats();
 
  var soldTiresIds = {};
+ var soldGrey = [];      // продані «колись сірі» (мітка [сірий…] у Notiz) — окрема бухгалтерія
+ var greyKits = 0;       // диски, що пішли в комплекті з сірою шиною
 
  // ── 1. ПРОДАНІ ШИНИ (активні + архів, читання за назвою заголовка) ──
  var soldTires = [];
@@ -37,8 +39,9 @@ function updateDashboard() {
      var salePrice = parsePrice(row[T_VERKAUF]);
      var buyPrice  = parsePrice(row[T_EINKAUF]);
 
-     if (idLower) soldTiresIds[idLower] = { salePrice: salePrice, buyPrice: buyPrice, date: date };
-     soldTires.push({ id: idLower, date: date, salePrice: salePrice, buyPrice: buyPrice });
+     var tireGrey = hasGreyMark_(row[T_PHOTO]);
+     if (idLower) soldTiresIds[idLower] = { salePrice: salePrice, buyPrice: buyPrice, date: date, grey: tireGrey };
+     (tireGrey ? soldGrey : soldTires).push({ id: idLower, date: date, salePrice: salePrice, buyPrice: buyPrice });
    }
  }
 
@@ -53,8 +56,9 @@ function updateDashboard() {
      var preis   = parsePrice(r[UNIFIED_PREIS]);
      var einkauf = parsePrice(r[UNIFIED_EINKAUF]);
 
-     if (idLower) soldTiresIds[idLower] = { salePrice: preis, buyPrice: einkauf, date: aDate };
-     soldTires.push({ id: idLower, date: aDate, salePrice: preis, buyPrice: einkauf });
+     var archGrey = hasGreyMark_(r[UNIFIED_PHOTO]);
+     if (idLower) soldTiresIds[idLower] = { salePrice: preis, buyPrice: einkauf, date: aDate, grey: archGrey };
+     (archGrey ? soldGrey : soldTires).push({ id: idLower, date: aDate, salePrice: preis, buyPrice: einkauf });
    });
  }
 
@@ -98,7 +102,7 @@ function updateDashboard() {
          finalSalePrice = soldTiresIds[dIdLower].salePrice;
          finalBuyPrice  = soldTiresIds[dIdLower].buyPrice;
          isDuplicate    = true;
-         duplicateKitsCount++;
+         if (soldTiresIds[dIdLower].grey) greyKits++; else duplicateKitsCount++;
 
          if (!diskDate && soldTiresIds[dIdLower].date) {
            diskDate = soldTiresIds[dIdLower].date;
@@ -111,7 +115,13 @@ function updateDashboard() {
          disksSheet.getRange(d + 1, D_VERKAUF_DAT + 1).setValue(diskDate);
        }
 
-       soldDisks.push({ id: dId, date: diskDate, salePrice: finalSalePrice, buyPrice: finalBuyPrice, isDuplicate: isDuplicate });
+       if (isDuplicate && soldTiresIds[dIdLower].grey) {
+         // диск у комплекті з сірою шиною — гроші вже в «Продано сірих» по шині
+       } else if (!isDuplicate && hasGreyMark_(dRow[D_PHOTO])) {
+         soldGrey.push({ id: dId, date: diskDate, salePrice: finalSalePrice, buyPrice: finalBuyPrice });
+       } else {
+         soldDisks.push({ id: dId, date: diskDate, salePrice: finalSalePrice, buyPrice: finalBuyPrice, isDuplicate: isDuplicate });
+       }
 
      } else if (dId || dRow[D_REIFEN]) {
        if (isGrauStatus(dRow[D_STATUS])) {
@@ -141,8 +151,13 @@ function updateDashboard() {
        finalSalePrice = soldTiresIds[idLower].salePrice;
        finalBuyPrice  = soldTiresIds[idLower].buyPrice;
        isDuplicate    = true;
-       duplicateKitsCount++;
+       if (soldTiresIds[idLower].grey) greyKits++; else duplicateKitsCount++;
        if (!aDate && soldTiresIds[idLower].date) aDate = soldTiresIds[idLower].date;
+     }
+     if (isDuplicate && soldTiresIds[idLower].grey) return;
+     if (!isDuplicate && hasGreyMark_(r[UNIFIED_PHOTO])) {
+       soldGrey.push({ id: String(r[UNIFIED_ID]), date: aDate, salePrice: finalSalePrice, buyPrice: finalBuyPrice });
+       return;
      }
      soldDisks.push({ id: String(r[UNIFIED_ID]), date: aDate, salePrice: finalSalePrice, buyPrice: finalBuyPrice, isDuplicate: isDuplicate });
    });
@@ -153,15 +168,23 @@ function updateDashboard() {
 
  soldTires.forEach(function(item) {
    var key = item.date.getFullYear() + "-" + padLeft(item.date.getMonth() + 1, 2);
-   if (!monthMap[key]) monthMap[key] = { revenue: 0, cost: 0, count: 0, kits: 0 };
+   if (!monthMap[key]) monthMap[key] = { revenue: 0, cost: 0, count: 0, kits: 0, gRevenue: 0, gCost: 0, gCount: 0 };
    monthMap[key].revenue += item.salePrice;
    monthMap[key].cost    += item.buyPrice;
    monthMap[key].count++;
  });
 
+ soldGrey.forEach(function(item) {
+   var key = item.date.getFullYear() + "-" + padLeft(item.date.getMonth() + 1, 2);
+   if (!monthMap[key]) monthMap[key] = { revenue: 0, cost: 0, count: 0, kits: 0, gRevenue: 0, gCost: 0, gCount: 0 };
+   monthMap[key].gRevenue += item.salePrice;
+   monthMap[key].gCost    += item.buyPrice;
+   monthMap[key].gCount++;
+ });
+
  soldDisks.forEach(function(item) {
    var key = item.date.getFullYear() + "-" + padLeft(item.date.getMonth() + 1, 2);
-   if (!monthMap[key]) monthMap[key] = { revenue: 0, cost: 0, count: 0, kits: 0 };
+   if (!monthMap[key]) monthMap[key] = { revenue: 0, cost: 0, count: 0, kits: 0, gRevenue: 0, gCost: 0, gCount: 0 };
 
    if (item.isDuplicate) {
      monthMap[key].kits++;
@@ -180,6 +203,10 @@ function updateDashboard() {
 
  var disksTotalRevenue = soldDisks.reduce(function(s, i) { return s + (i.isDuplicate ? 0 : i.salePrice); }, 0);
  var disksTotalCost    = soldDisks.reduce(function(s, i) { return s + (i.isDuplicate ? 0 : i.buyPrice);  }, 0);
+
+ var greyRevenue = soldGrey.reduce(function(s, i) { return s + i.salePrice; }, 0);
+ var greyCost    = soldGrey.reduce(function(s, i) { return s + i.buyPrice;  }, 0);
+ var greyGross   = greyRevenue - greyCost;
 
  var grandRevenue = tiresTotalRevenue + disksTotalRevenue;
  var grandCost    = tiresTotalCost    + disksTotalCost;
@@ -212,7 +239,7 @@ function updateDashboard() {
    dash.getRange(3, dc(1), 1, 6).merge();
  }
 
- sectionHeader(4, "🔢 Загальний підсумок (Шини + Диски)");
+ sectionHeader(4, "🔢 Загальний підсумок (Шини + Диски, без сірих)");
  var grandSummary = [
    ["Продано лотів (унікальних):",  (soldTires.length + soldDisks.length - duplicateKitsCount) + " шт."],
    ["Загальна виручка:",            grandRevenue.toFixed(2) + "€"],
@@ -258,11 +285,26 @@ function updateDashboard() {
    write(22 + idx, 2, row[1]);
  });
 
+ sectionHeader(32, "🩶 Продано сірих (окрема бухгалтерія)");
+ var greySummary = [
+   ["Продано сірих лотів:",              soldGrey.length + " шт." + (greyKits > 0 ? " (+" + greyKits + " диск(ів) у комплекті)" : "")],
+   ["Виручка (сірі):",                   greyRevenue.toFixed(2) + "€"],
+   ["Собівартість (сірі):",              greyCost.toFixed(2) + "€"],
+   ["Валовий прибуток (сірі):",          greyGross.toFixed(2) + "€"],
+   ["Разом із сірими — валовий:",        (grandGross + greyGross).toFixed(2) + "€"],
+   ["Разом із сірими — чистий:",         (grandNet + greyGross).toFixed(2) + "€"],
+ ];
+ greySummary.forEach(function(row, idx) {
+   write(33 + idx, 1, row[0]);
+   write(33 + idx, 2, row[1]);
+ });
+ style(36, 2, 1, 1, { bold: true, color: greyGross >= 0 ? "#2e7d32" : "#c62828" });
+
  var accNow = new Date();
  var accMonth = accNow.getFullYear() + "-" + padLeft(accNow.getMonth() + 1, 2);
  var accMonthCosts = getAccountingCosts(ss, accMonth);
  var accAll = listAccountingTotals_(ss);
- sectionHeader(32, "💶 Бухгалтерія (оголошення / буст) + сірий резерв");
+ sectionHeader(40, "💶 Бухгалтерія (оголошення / буст) + сірий резерв");
  var accSummary = [
    ["Сірий резерв усього (шини+диски):", (tiresGrau + disksGrau) + " шт."],
    ["Гроші в сірому резерві:",           (tiresGrauValue + disksGrauValue).toFixed(2) + "€"],
@@ -271,13 +313,13 @@ function updateDashboard() {
    ["Аркуш:",                            ACCOUNTING_SHEET + " (Date / Type / Item_ID / Amount / Note / Status)"],
  ];
  accSummary.forEach(function(row, idx) {
-   write(33 + idx, 1, row[0]);
-   write(33 + idx, 2, row[1]);
+   write(41 + idx, 1, row[0]);
+   write(41 + idx, 2, row[1]);
  });
 
- var mStart = 40;
+ var mStart = 48;
  sectionHeader(mStart, "📅 Загальна статистика по місяцях");
- var mHeaders = ["Місяць", "Продано лотів", "з них Комплектів", "Виручка", "Собівартість", "Непр. витрати", "Валовий прибуток", "Чистий прибуток", "Сер. чек"];
+ var mHeaders = ["Місяць", "Продано лотів", "з них Комплектів", "Виручка", "Собівартість", "Непр. витрати", "Валовий прибуток", "Чистий прибуток", "Сер. чек", "Сірих лотів", "Сірі: виручка", "Сірі: собівартість"];
  dash.getRange(mStart + 1, dc(1), 1, mHeaders.length)
    .setValues([mHeaders]).setBackground("#455a64").setFontColor("white").setFontWeight("bold");
 
@@ -290,10 +332,11 @@ function updateDashboard() {
 
    var avgCheck = (m.count > 0 && m.revenue > 0) ? (m.revenue / m.count).toFixed(2) + "€" : "—";
 
-   dash.getRange(r, dc(1), 1, 9).setValues([[
+   dash.getRange(r, dc(1), 1, 12).setValues([[
      month, m.count, m.kits > 0 ? m.kits + " шт." : "—", m.revenue.toFixed(2) + "€", m.cost.toFixed(2) + "€",
      indirect > 0 ? indirect.toFixed(2) + "€" : "—", gross.toFixed(2) + "€", net.toFixed(2) + "€",
-     avgCheck
+     avgCheck,
+     m.gCount > 0 ? m.gCount : "—", m.gCount > 0 ? m.gRevenue.toFixed(2) + "€" : "—", m.gCount > 0 ? m.gCost.toFixed(2) + "€" : "—"
    ]]);
 
    dash.getRange(r, dc(7)).setFontColor(gross >= 0 ? "#2e7d32" : "#c62828").setFontWeight("bold");
@@ -303,7 +346,7 @@ function updateDashboard() {
    if (idx % 2 === 0) dash.getRange(r, dc(1), 1, 2).setBackground("#f5f5f5");
  });
 
- dash.autoResizeColumns(dc(1), 9);
+ dash.autoResizeColumns(dc(1), 12);
 
  var toastMsg = "✅ Дашборд оновлено.";
  if (disksMissingPrice.length > 0) toastMsg += " ⚠️ " + disksMissingPrice.length + " диск(ів) без ціни продажу!";
