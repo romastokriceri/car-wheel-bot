@@ -2,21 +2,11 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
-# .env може лежати в app/ або на рівень вище (поруч із .venv)
-_CONFIG_DIR = Path(__file__).resolve().parent
-_env_candidates = [
-    _CONFIG_DIR.parent / ".env",  # ~/.../carwheel-bot/.env
-    _CONFIG_DIR / ".env",         # ~/.../carwheel-bot/app/.env
-    Path.cwd().parent / ".env",
-    Path.cwd() / ".env",
-]
-_loaded = False
-for _env_path in _env_candidates:
-    if _env_path.is_file():
-        load_dotenv(_env_path, override=False)
-        _loaded = True
-if not _loaded:
-    load_dotenv()
+# Єдине джерело локальних налаштувань — .env у корені проєкту.
+# Значення, передані середовищем запуску (наприклад Docker), мають пріоритет.
+_ROOT_ENV = Path(__file__).resolve().parent.parent / ".env"
+if _ROOT_ENV.is_file():
+    load_dotenv(_ROOT_ENV, override=False)
 
 # ── Vercel wheel-ads ──────────────────────────────────────────────────────────
 SITE_URL = os.environ.get("SITE_URL", "https://wheel-ads.vercel.app").strip()
@@ -55,14 +45,27 @@ GOOGLE_CREDENTIALS_FILE = os.environ.get("GOOGLE_CREDENTIALS_FILE", "credentials
 FELGEN_SHEET_ID = os.environ.get("FELGEN_SHEET_ID", "") or GOOGLE_SHEETS_ID
 
 # ── AI ────────────────────────────────────────────────────────────────────────
-# OmniRouter OpenAI-compatible API. Gemini API-key connections use the `gemini/`
-# provider namespace; `google/` may resolve to unrelated catalog providers.
+# AI endpoint. Supplying GEMINI_API_KEY alone selects Google AI Studio directly;
+# AI_PROVIDER can explicitly select "google" or "omnirouter".
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 OMNIROUTER_API_KEY = os.environ.get("OMNIROUTER_API_KEY", "")
 OMNIROUTER_BASE_URL = os.environ.get("OMNIROUTER_BASE_URL", "https://omnirouter.li/v1").strip()
+AI_PROVIDER = os.environ.get("AI_PROVIDER", "google" if GEMINI_API_KEY else "omnirouter").strip().lower()
+if AI_PROVIDER not in ("google", "omnirouter"):
+    raise ValueError("AI_PROVIDER must be 'google' or 'omnirouter'")
+if AI_PROVIDER == "google":
+    if not GEMINI_API_KEY:
+        raise ValueError("GEMINI_API_KEY is required when AI_PROVIDER=google")
+    AI_API_KEY = GEMINI_API_KEY
+    AI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+else:
+    AI_API_KEY = OMNIROUTER_API_KEY
+    AI_BASE_URL = OMNIROUTER_BASE_URL
 VISION_MODEL = os.environ.get("VISION_MODEL", "gemini/gemini-3.8-flash").strip()
 VISION_PRO_MODEL = os.environ.get("VISION_PRO_MODEL", "gemini/gemini-3.1-pro-preview").strip()
 VISION_PARSE_MODEL = os.environ.get("VISION_PARSE_MODEL", "gemini/gemini-3.8-flash").strip()
 VALUATION_MODEL = os.environ.get("VALUATION_MODEL", "gemini/gemini-3.1-pro-preview").strip()
+VALUATION_TIMEOUT_SECONDS = max(10, int(os.environ.get("VALUATION_TIMEOUT_SECONDS", "35")))
 # Older setup notes used `google/…`, and Gemini 2.5 is now access-limited for
 # new API users. Migrate the former defaults so an existing local .env works.
 def _normalize_gemini_model(model: str) -> str:
@@ -77,6 +80,31 @@ VISION_MODEL = _normalize_gemini_model(VISION_MODEL)
 VISION_PRO_MODEL = _normalize_gemini_model(VISION_PRO_MODEL)
 VISION_PARSE_MODEL = _normalize_gemini_model(VISION_PARSE_MODEL)
 VALUATION_MODEL = _normalize_gemini_model(VALUATION_MODEL)
+if AI_PROVIDER == "google":
+    # OmniRouter model IDs may have a provider namespace; Google expects the
+    # Gemini model ID itself (for example, gemini-3.8-flash).
+    def _google_model_id(model: str) -> str:
+        for prefix in ("gemini/", "google/"):
+            if model.startswith(prefix):
+                return model[len(prefix):]
+        return model
+
+    VISION_MODEL = _google_model_id(VISION_MODEL)
+    VISION_PRO_MODEL = _google_model_id(VISION_PRO_MODEL)
+    VISION_PARSE_MODEL = _google_model_id(VISION_PARSE_MODEL)
+    VALUATION_MODEL = _google_model_id(VALUATION_MODEL)
+    for _name, _model in (
+        ("VISION_MODEL", VISION_MODEL),
+        ("VISION_PRO_MODEL", VISION_PRO_MODEL),
+        ("VISION_PARSE_MODEL", VISION_PARSE_MODEL),
+        ("VALUATION_MODEL", VALUATION_MODEL),
+    ):
+        if not _model.startswith("gemini-"):
+            raise ValueError(
+                f"{_name}={_model!r} is not a Google Gemini model ID. "
+                "Use a Gemini ID (for example, gemini-3.1-pro-preview) "
+                "or set AI_PROVIDER=omnirouter."
+            )
 ANTHROPIC_API_KEY = os.environ["ANTHROPIC_API_KEY"]
 # Скільки фото одного лота приймаємо й віддаємо у Vision (раніше було жорстко 4).
 # 2–9: колаж стає сіткою (2×2 до 4 фото, далі 3×N). Більше 9 — не підтримується.

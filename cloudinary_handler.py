@@ -213,16 +213,13 @@ def delete_all_photos(tire_id: str) -> int:
     """Видаляє всі фото шини з Cloudinary. Повертає кількість видалених файлів."""
     try:
         resources = get_all_resources(tire_id)
+        public_ids = [r["public_id"] for r in resources]
         deleted = 0
-        for resource in resources:
-            public_id = resource["public_id"]
-            cloudinary.uploader.destroy(
-                public_id,
-                resource_type="image",
-                invalidate=True,
-            )
-            deleted += 1
-            logger.info(f"Deleted {public_id}")
+        for k in range(0, len(public_ids), 100):  # Admin API: до 100 id за запит
+            chunk = public_ids[k:k + 100]
+            cloudinary.api.delete_resources(chunk, resource_type="image", invalidate=True)
+            deleted += len(chunk)
+            logger.info(f"Deleted {chunk}")
             
         logger.info(f"Deleted {deleted} photos from {_folder(tire_id)}")
         return deleted

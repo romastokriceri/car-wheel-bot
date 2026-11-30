@@ -153,13 +153,13 @@ function ensureBar() {
   bar.innerHTML =
     '<div style="margin-bottom:6px">CarWheel KA</div>' +
     '<button id="carwheel-ka-fill" style="padding:6px 10px;border:0;border-radius:8px;cursor:pointer;margin-right:6px">Заповнити</button>' +
-    '<button id="carwheel-ka-copy" style="padding:6px 10px;border:0;border-radius:8px;cursor:pointer">JSON</button>';
+    '<button id="carwheel-ka-json" title="Завантажити чернетку JSON з буфера обміну" style="padding:6px 10px;border:0;border-radius:8px;cursor:pointer">JSON</button>';
   document.body.appendChild(bar);
 
   document.getElementById("carwheel-ka-fill").addEventListener("click", async () => {
     const { kaDraft } = await chrome.storage.local.get("kaDraft");
     if (!kaDraft) {
-      alert("Немає чернетки. Натисніть «JSON» після копіювання з Telegram.");
+      alert("Спочатку натисни JSON і завантаж чернетку з буфера обміну.");
       return;
     }
     const r = await fillDraft(kaDraft);
@@ -172,14 +172,28 @@ function ensureBar() {
       "\n\nПеревір категорію і оплати буст сам."
     );
   });
+  document.getElementById("carwheel-ka-json").addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text.trim()) throw new Error("Буфер обміну порожній.");
 
-  document.getElementById("carwheel-ka-copy").addEventListener("click", async () => {
-    const r = await importClipboardDraft();
-    if (!r.ok) {
-      alert(r.msg + "\n\nПопередня чернетка збережена.");
-      return;
+      const draft = JSON.parse(text);
+      if (!draft || typeof draft !== "object" || Array.isArray(draft) ||
+          draft.source !== "carwheel-bot" || !String(draft.id || "").trim() ||
+          !String(draft.title || "").trim() || !String(draft.description || "").trim()) {
+        throw new Error("У буфері немає коректної чернетки CarWheel.");
+      }
+
+      await chrome.storage.local.set({ kaDraft: draft });
+      const originalLabel = button.textContent;
+      button.textContent = `JSON #${draft.id} ✓`;
+      window.setTimeout(() => { button.textContent = originalLabel; }, 2500);
+    } catch (e) {
+      alert(e instanceof SyntaxError
+        ? "У буфері немає коректного JSON. Скопіюй JSON-чернетку з Telegram і спробуй ще раз."
+        : (e.message || "Не вдалось прочитати JSON з буфера."));
     }
-    alert("Чернетку збережено:\n" + r.title);
   });
 }
 

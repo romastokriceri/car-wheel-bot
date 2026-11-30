@@ -89,6 +89,27 @@ def _fmt_id(tid: str) -> str:
     return str(tid).strip()
 
 
+def _listing_id(item: dict) -> str:
+    """Canonical, zero-padded inventory ID used in the ad title and body."""
+    raw = _fmt_id(item.get("id", ""))
+    return raw.zfill(4) if raw.isdigit() else ""
+
+
+def _title_with_listing_id(title: str, item: dict, limit: int = 65) -> str:
+    """Keep the inventory ID visible without exceeding Kleinanzeigen' title limit."""
+    post_id = _listing_id(item)
+    clean_title = " ".join(str(title or "").split())
+    if not post_id:
+        return clean_title[:limit].rstrip()
+
+    # Compact common filler first so the ID does not push tire dimensions out.
+    clean_title = re.sub(r"\b(\d{2})\s+Zoll\b", r'\1"', clean_title, flags=re.IGNORECASE)
+    clean_title = re.sub(r"\s+mit\s+", " ", clean_title, flags=re.IGNORECASE)
+    suffix = f" ID {post_id}"
+    available = max(0, limit - len(suffix))
+    return f"{clean_title[:available].rstrip()}{suffix}"
+
+
 # ── Список авто з wheel_database ──────────────────────────────────────────────
 
 def _build_passend_section(item: dict) -> str:
@@ -737,11 +758,15 @@ def generate_kleinanzeigen_post(item: dict) -> str:
     chosen = random.choice(variants)
     variant_label = "A" if chosen is variants[0] else "B"
     logger.info(f"Post generated: ID={item.get('id')} type={item_type} variant={variant_label}")
-    post_id = _fmt_id(item.get("id", ""))
-    if post_id.isdigit():
+    post_id = _listing_id(item)
+    if post_id:
+        # Use the same title in generated text and in the browser draft payload.
+        lines = chosen.split("\n", 1)
+        body = lines[1] if len(lines) > 1 else ""
+        chosen = kleinanzeigen_title(item) + (f"\n{body}" if body else "")
         # Keep the inventory reference as a distinct final line for quick lookup.
         chosen = re.sub(r"\n+\s*(?:ID\s*[:#]?\s*)?\d+\s*$", "", chosen, flags=re.IGNORECASE)
-        chosen = chosen.rstrip() + f"\n\nID: {post_id.zfill(3)}"
+        chosen = chosen.rstrip() + f"\n\nID: {post_id}"
     return chosen
 
 
@@ -749,10 +774,12 @@ def kleinanzeigen_title(item: dict) -> str:
     """Окремий Titel для форми KA (без тіла оголошення)."""
     item_type = _detect_type(item)
     if item_type == "felgen":
-        return " ".join(_title_felgen(item, _build_passend_section(item)).split())
-    if item_type == "komplettraeder":
-        return " ".join(_title_komplett(item, _build_passend_section(item)).split())
-    return " ".join(_title_reifen(item).split())
+        title = _title_felgen(item, _build_passend_section(item))
+    elif item_type == "komplettraeder":
+        title = _title_komplett(item, _build_passend_section(item))
+    else:
+        title = _title_reifen(item)
+    return _title_with_listing_id(title, item)
 
 
 def kleinanzeigen_description(item: dict) -> str:

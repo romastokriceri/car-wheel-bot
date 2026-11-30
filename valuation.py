@@ -39,10 +39,11 @@ from datetime import date
 from typing import Any, Optional
 from urllib.parse import quote_plus
 
-from openai import OpenAI
+from openai import OpenAI, APIConnectionError, APIStatusError, APITimeoutError
 
 from config import (
-    OMNIROUTER_API_KEY, OMNIROUTER_BASE_URL, VALUATION_MODEL,
+    AI_API_KEY, AI_BASE_URL, VALUATION_MODEL,
+    VALUATION_TIMEOUT_SECONDS,
     COL_MARKE,
     COL_MODELL,
     COL_GROSSE,
@@ -60,11 +61,19 @@ from sheets import _get_sheet
 
 logger = logging.getLogger(__name__)
 
+
+def _md(value) -> str:
+    """Екранує символи, що ламають legacy Markdown (дані від AI / з таблиці)."""
+    s = str(value if value is not None else "—")
+    for ch in ("*", "_", "`", "["):
+        s = s.replace(ch, "\\" + ch)
+    return s
+
 # One short request; failed estimates are retained by the bot for manual retry.
 _client = OpenAI(
-    api_key=OMNIROUTER_API_KEY or "missing",
-    base_url=OMNIROUTER_BASE_URL,
-    timeout=15,
+    api_key=AI_API_KEY or "missing",
+    base_url=AI_BASE_URL,
+    timeout=VALUATION_TIMEOUT_SECONDS,
     max_retries=0,
 )
 
@@ -668,9 +677,9 @@ def format_quick_band(band: dict, item: Optional[dict] = None) -> str:
     urls = market_search_urls(item or {})
     lines = [
         "⚡ *Швидкий орієнтир* _(без AI)_",
-        f"📦 Лот: *{item.get('quantity') or 4} шт.* · ціна за весь лот",
-        f"🔹 Орієнтир: *{band.get('estimated_target_price_eur')} €*",
-        f"📊 {band.get('pricing_method')} · {band.get('comps_used_count', 0)} comps",
+        f"📦 Лот: *{_md((item or {}).get('quantity') or 4)} шт.* · ціна за весь лот",
+        f"🔹 Орієнтир: *{_md(band.get('estimated_target_price_eur'))} €*",
+        f"📊 {_md(band.get('pricing_method'))} · {_md(band.get('comps_used_count', 0))} comps",
         f"[KA пошук]({urls['kleinanzeigen']}) · [eBay sold]({urls['ebay']})",
     ]
     return "\n".join(lines)
@@ -729,14 +738,31 @@ def value_item(
                 {"role": "system", "content": _SYSTEM_PROMPT + "\n\n" + _VALUATION_JSON_INSTRUCTION},
                 {"role": "user", "content": _build_user_message(item, comparable_sales)},
             ],
-            response_format={"type": "json_object"}, temperature=0.2, timeout=15,
+            response_format={"type": "json_object"}, temperature=0.2,
+            timeout=VALUATION_TIMEOUT_SECONDS,
         )
         return json.loads(resp.choices[0].message.content or "{}")
     except json.JSONDecodeError as e:
-        logger.error("value_item: не вдалося розпарсити JSON відповіді: %s | raw=%s", e, resp.choices[0].message.content[:500])
+        logger.error("value_item: не вдалося розпарсити JSON відповіді: %s | raw=%s", e, (resp.choices[0].message.content or "")[:500])
+        return {}
+    except APITimeoutError:
+        logger.warning(
+            "value_item: OmniRouter read timeout after %ss (model=%s); keeping quick-price fallback, no automatic retry",
+            VALUATION_TIMEOUT_SECONDS, _MODEL_NAME,
+        )
+        return {}
+    except APIConnectionError as e:
+        logger.warning("value_item: OmniRouter connection failed (model=%s): %s", _MODEL_NAME, e)
+        return {}
+    except APIStatusError as e:
+        request_id = getattr(e, "request_id", None)
+        logger.warning(
+            "value_item: OmniRouter HTTP %s (model=%s, request_id=%s): %s",
+            e.status_code, _MODEL_NAME, request_id or "—", e,
+        )
         return {}
     except Exception as e:
-        logger.error("value_item: помилка запиту до OmniRouter: %s", e, exc_info=True)
+        logger.exception("value_item: unexpected valuation error (model=%s): %s", _MODEL_NAME, e)
         return {}
 
 
@@ -769,16 +795,16 @@ def format_valuation_summary(data: dict) -> str:
     lines = [
         "💰 *Оцінка вартості* _(Gemini · ринок KA/eBay + ваші comps)_",
         "",
-        f"🔹 Орієнтир: *{vs.get('estimated_target_price_eur', '—')} €*",
+        f"🔹 Орієнтир: *{_md(vs.get('estimated_target_price_eur', '—'))} €*",
         "",
-        f"📊 Метод: *{ca.get('pricing_method', '—')}* "
-        f"({ca.get('comps_used_count', 0)} comps, довіра: {ca.get('confidence_rating', '—')})",
-        f"🏷 Клас: *{ac.get('tier', '—')}* · Ліквідність: *{ac.get('liquidity_rating', '—')}*",
+        f"📊 Метод: *{_md(ca.get('pricing_method', '—'))}* "
+        f"({_md(ca.get('comps_used_count', 0))} comps, довіра: {_md(ca.get('confidence_rating', '—'))})",
+        f"🏷 Клас: *{_md(ac.get('tier', '—'))}* · Ліквідність: *{_md(ac.get('liquidity_rating', '—'))}*",
     ]
     if factors:
         lines.append("")
         lines.append("📌 Фактори:")
-        lines += [f"  • {f}" for f in factors]
+        lines += [f"  • {_md(f)}" for f in factors]
     return "\n".join(lines)
 
 

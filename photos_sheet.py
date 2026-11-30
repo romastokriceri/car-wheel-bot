@@ -154,6 +154,48 @@ def add_photo(
         return False
 
 
+def add_photos_batch(items: list) -> int:
+    """
+    Додає кілька фото одним запитом до Google Sheets.
+
+    items: [(tire_id, photo_type, url, index, ka_ready), ...]
+    Повертає кількість записаних рядків (0 при помилці).
+    """
+    if not items:
+        return 0
+    try:
+        sheet = _get_sheet()
+        now = _now()
+        rows = []
+        for tire_id, photo_type, url, index, ka_ready in items:
+            rows.append([
+                _norm_tid(tire_id),
+                photo_type,
+                _cloudinary_id_from_url(url),
+                url,
+                now,
+                "FALSE",
+                index if photo_type == "gallery" else 0,
+                "TRUE" if ka_ready else "FALSE",
+            ])
+        col_vals = sheet.col_values(PCOL_TIRE_ID)
+        next_row = max(len(col_vals) + 1, PHOTOS_FIRST_DATA_ROW_MIN)
+        end_row = next_row + len(rows) - 1
+        sheet.update(
+            range_name=f"B{next_row}:I{end_row}",
+            values=rows,
+            value_input_option="USER_ENTERED",
+        )
+        logger.info(
+            "Photos sheet: added %s rows for %s (batch, rows %s-%s)",
+            len(rows), _norm_tid(items[0][0]), next_row, end_row,
+        )
+        return len(rows)
+    except Exception as e:
+        logger.error(f"add_photos_batch error: {e}")
+        return 0
+
+
 def get_photos(tire_id: str, photo_type: Optional[str] = None) -> list[dict]:
     """
     Повертає всі фото для tire_id.

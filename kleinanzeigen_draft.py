@@ -42,7 +42,8 @@ def build_kleinanzeigen_draft(item: dict, photo_urls: list[str] | None = None) -
     tire_id = str(item.get("id") or "").strip().zfill(4)
     price = parse_price_number(item.get("preis"))
     urls = [u for u in (photo_urls or item.get("gallery_urls") or []) if u][:10]
-    title = kleinanzeigen_title(item)[:65]
+    # kleinanzeigen_title reserves room for the inventory ID within 65 chars.
+    title = kleinanzeigen_title(item)
     description = kleinanzeigen_description(item)
 
     saison = str(item.get("saison") or "").strip().lower()

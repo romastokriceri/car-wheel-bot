@@ -2,7 +2,7 @@
 vision.py — Аналізатор коліс/шин через Gemini-моделі в OmniRouter.
 
 Архітектура (3 етапи):
-  Етап 1 — Gemini Flash читає 1–4 зображення і описує все у вільному тексті
+  Етап 1 — Gemini Flash читає контактні колажі всіх отриманих фото
             (без response_schema — модель не перестраховується і не ставить null)
   Етап 2 — Gemini Flash парсить текст у JSON за схемою
             (без зображення — швидко, точно, без таймаутів)
@@ -33,12 +33,12 @@ from typing import Any
 from openai import OpenAI, APIConnectionError, APITimeoutError, InternalServerError, RateLimitError
 from PIL import Image, ImageOps
 
-from config import (MAX_VISION_PHOTOS, OMNIROUTER_API_KEY, OMNIROUTER_BASE_URL, VISION_COLLAGE,
+from config import (AI_API_KEY, AI_BASE_URL, MAX_VISION_PHOTOS, VISION_COLLAGE,
                     VISION_MODEL, VISION_PRO_MODEL, VISION_PARSE_MODEL)
 
 logger = logging.getLogger(__name__)
 
-_client = OpenAI(api_key=OMNIROUTER_API_KEY or "missing", base_url=OMNIROUTER_BASE_URL, timeout=300)
+_client = OpenAI(api_key=AI_API_KEY or "missing", base_url=AI_BASE_URL, timeout=300)
 
 # ── Response Schema ───────────────────────────────────────────────────────────
 # nullable: true обов'язковий для полів де дані можуть бути відсутні на фото.
@@ -233,7 +233,7 @@ _RESPONSE_SCHEMA = {
 _SCHEMA_PROMPT = "Return only a JSON object matching this JSON Schema exactly:\n" + json.dumps(_RESPONSE_SCHEMA, ensure_ascii=False)
 
 # Крок 1: вільний аналіз без схеми — модель нічого не боїться
-# Підтримує 1–4 зображення одного колеса з різних ракурсів
+# Підтримує набір будь-якого розміру; великі набори розбиваються на колажі по 4
 _PROMPT_VISION = """\
 Ти — технічний експерт з автомобільних дисків та шин.
 Тобі надано {n} фото одного і того ж колеса/шини з різних ракурсів{collage_note}.
@@ -619,12 +619,31 @@ async def _run_pipeline(photos_raw: list[bytes], vision_model: str) -> dict:
     результат Етапу 1.
     """
     n_src = len(photos_raw)
-    use_collage = (
-        VISION_COLLAGE
-        and n_src > 1
-        and "pro" not in vision_model.lower()
-    )
-    if use_collage:
+    can_collage = VISION_COLLAGE and n_src > 1 and "pro" not in vision_model.lower()
+    use_grouped_collages = can_collage and n_src > 6   # 7+ кадрів → кілька колажів по 4, щоб маркування лишалися читабельними
+    use_collage = can_collage and not use_grouped_collages   # 2–6 кадрів → один адаптивний колаж
+    if use_grouped_collages:
+        from image_processor import compose_vision_contact_sheet
+        groups = [photos_raw[i:i + 4] for i in range(0, n_src, 4)]
+        sheets = await asyncio.gather(*[
+            asyncio.to_thread(compose_vision_contact_sheet, group)
+            for group in groups
+        ])
+        images = await asyncio.gather(*[
+            asyncio.to_thread(_enhance_for_ocr, Image.open(io.BytesIO(sheet)))
+            for sheet in sheets
+        ])
+        ranges = []
+        for i, group in enumerate(groups):
+            first = i * 4 + 1
+            last = first + len(group) - 1
+            ranges.append(f"колаж {i + 1}: фото {first}–{last}")
+        collage_note = (
+            f" ({len(groups)} окремих колажів по максимум 4 фото: "
+            f"{'; '.join(ranges)}. У кожному колажі нумерація клітинок зліва направо, згори вниз.)"
+        )
+        logger.info("Vision: %d фото у %d колажах по 4 (%s)", n_src, len(groups), vision_model)
+    elif use_collage:
         from image_processor import collage_grid, compose_vision_contact_sheet
         sheet = await asyncio.to_thread(compose_vision_contact_sheet, photos_raw)
         images = [await asyncio.to_thread(_enhance_for_ocr, Image.open(io.BytesIO(sheet)))]
@@ -753,7 +772,8 @@ async def _run_pipeline(photos_raw: list[bytes], vision_model: str) -> dict:
 async def analyze_tire_photo(photo_bytes: bytes | list[bytes]) -> dict:
     """
     Швидкий аналіз через налаштовану Gemini Flash (за замовчуванням).
-    Приймає 1–4 фото. Повертає dict з _type або {} при помилці.
+    Приймає будь-яку кількість фото. Великі набори аналізуються колажами по 4.
+    Повертає dict з _type або {} при помилці.
     """
     photos_raw = [photo_bytes] if isinstance(photo_bytes, bytes) else list(photo_bytes[:MAX_VISION_PHOTOS])
     try:

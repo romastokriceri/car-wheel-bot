@@ -285,7 +285,13 @@ def add_felgen(
         logger.error(f"add_felgen error: {e}")
 
 
-def add_tire(vision_data: dict, price: str, set_count: str, tire_id: str | None = None) -> str:
+def add_tire(
+    vision_data: dict,
+    price: str,
+    set_count: str,
+    tire_id: str | None = None,
+    comment: str = "",
+) -> str:
     """Додає новий рядок в таблицю Tires починаючи з колонки C."""
     sheet = _get_sheet()
     if tire_id is None:
@@ -297,6 +303,11 @@ def add_tire(vision_data: dict, price: str, set_count: str, tire_id: str | None 
     if raw_grosse and not raw_felgtyp:
         raw_grosse, raw_felgtyp = split_grosse(raw_grosse)
 
+    comments = [
+        str(value).strip()
+        for value in (vision_data.get("zustand"), comment)
+        if value and str(value).strip()
+    ]
     values_by_col = {
         # Порожній = «нульовий» статус: «Доступно» ставимо вручну лише після викладки
         COL_STATUS:       "",
@@ -312,7 +323,7 @@ def add_tire(vision_data: dict, price: str, set_count: str, tire_id: str | None 
         COL_BELASTUNG:    vision_data.get("belastung") or "",
         COL_GESCHW:       vision_data.get("geschw")    or "",
         COL_FELGEN:       "",
-        COL_COMMENT:      vision_data.get("zustand")   or "",
+        COL_COMMENT:      " | ".join(comments),
         COL_EINKAUF_PR:   "",
         COL_PREIS:        f"{price},00€" if price else "",
         COL_CLIENT:       "",

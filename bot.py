@@ -43,7 +43,10 @@ from cloudinary_handler import (
     list_all_tire_resources,
     delete_all_photos,
 )
-from config import ALLOWED_USER_IDS, BOT_USERNAME, MAX_VISION_PHOTOS, SITE_URL, TELEGRAM_BOT_TOKEN
+from config import (
+    ALLOWED_USER_IDS, BOT_USERNAME, MAX_VISION_PHOTOS, SITE_URL, TELEGRAM_BOT_TOKEN,
+    VALUATION_TIMEOUT_SECONDS,
+)
 from image_processor import (
     process_photo_bytes,
     process_photo_from_url,
@@ -54,6 +57,7 @@ from image_processor import (
 )
 from photos_sheet import (
     add_photo,
+    add_photos_batch,
     get_gallery_count as photos_gallery_count,
     get_gallery_urls,
     get_quick_url,
@@ -104,6 +108,15 @@ logging.basicConfig(
     ],
 )
 logger = logging.getLogger(__name__)
+
+# ── Виправлення: глобальний Markdown-fallback, тиші зайвих попереджень ───────
+import warnings
+from telegram.warnings import PTBUserWarning
+from md_safety import install_markdown_fallback, unescape_md
+
+warnings.filterwarnings("ignore", category=PTBUserWarning)
+logging.getLogger("httpx").setLevel(logging.WARNING)  # щоб токен не світився в логах
+install_markdown_fallback()
 
 # ── Глобальні об'єкти ────────────────────────────────────────────────────────
 
@@ -200,7 +213,7 @@ def auth(func):
 
 
 def _plain_text(text: str) -> str:
-    return re.sub(r"[*_`\\]", "", text or "")
+    return unescape_md(text or "")
 
 
 async def _answer_query(query) -> None:
@@ -300,7 +313,7 @@ async def _safe_md(send_fn, text: str, **kw):
     except TgBadRequest as e:
         if "parse" not in str(e).lower() and "entities" not in str(e).lower():
             raise
-        plain = re.sub(r"[*_`\\]", "", text)
+        plain = unescape_md(text)
         kw.pop("parse_mode", None)
         return await send_fn(plain, **kw)
 
@@ -966,6 +979,7 @@ async def _animate_valuation_status(status_msg, started_at: float) -> None:
 
 async def _collect_valuation_results(item: dict, msg) -> tuple[dict, dict, bool, int | None]:
     """Паралельно збирає оцінки, повертає швидко й ставить збій AI в локальну чергу."""
+    wait_seconds = VALUATION_TIMEOUT_SECONDS + 5
     status_msg = await msg.reply_text("🔎 Шукаю схожі товари та рахую ціну...")
     started_at = time.monotonic()
     animation = asyncio.create_task(_animate_valuation_status(status_msg, started_at))
@@ -977,7 +991,7 @@ async def _collect_valuation_results(item: dict, msg) -> tuple[dict, dict, bool,
     retry_id = None
     try:
         done, pending = await asyncio.wait(
-            (quick_task, ai_task), timeout=20, return_when=asyncio.ALL_COMPLETED,
+            (quick_task, ai_task), timeout=wait_seconds, return_when=asyncio.ALL_COMPLETED,
         )
         for task in pending:
             task.cancel()
@@ -990,7 +1004,7 @@ async def _collect_valuation_results(item: dict, msg) -> tuple[dict, dict, bool,
             except Exception as exc:
                 logger.warning("valuation quick comps failed: %s", exc)
         else:
-            logger.warning("valuation quick comps exceeded 20-second limit")
+            logger.warning("valuation quick comps exceeded %s-second limit", wait_seconds)
 
         if ai_task in done:
             try:
@@ -1001,7 +1015,7 @@ async def _collect_valuation_results(item: dict, msg) -> tuple[dict, dict, bool,
                 logger.warning("valuation AI failed: %s", exc)
         else:
             ai_timed_out = True
-            logger.warning("valuation AI exceeded 20-second limit")
+            logger.warning("valuation AI exceeded %s-second limit", wait_seconds)
 
         if quick.get("estimated_target_price_eur") is not None:
             await msg.reply_text(
@@ -1044,9 +1058,14 @@ async def valuation_retry_callback(update: Update, ctx: ContextTypes.DEFAULT_TYP
         await query.edit_message_text("Цей запит уже прибрано з черги.")
         return
 
-    await query.edit_message_text("🔄 Повторюю AI-оцінку (ліміт 20 с)...")
+    retry_wait_seconds = VALUATION_TIMEOUT_SECONDS + 5
+    await query.edit_message_text(
+        f"🔄 Повторюю AI-оцінку (ліміт {retry_wait_seconds} с)..."
+    )
     try:
-        result = await asyncio.wait_for(value_item_async(queued["item"]), timeout=18)
+        result = await asyncio.wait_for(
+            value_item_async(queued["item"]), timeout=retry_wait_seconds,
+        )
     except Exception as exc:
         result = {}
         error = str(exc) or type(exc).__name__
@@ -1611,24 +1630,26 @@ async def _advance_batch_or_finish(bot, chat_id: int, ctx: ContextTypes.DEFAULT_
 
 def analyze_keyboard(n: int) -> InlineKeyboardMarkup:
     """Клавіатура після отримання першого фото."""
-    return InlineKeyboardMarkup([
+    rows = [
         [InlineKeyboardButton(
             f"🔍 Аналізувати ({n} фото)",
             callback_data="analyze_now",
         )],
-        [InlineKeyboardButton(
-            "📸 Додати ще фото (+крупний план маркування)",
-            callback_data="analyze_more",
-        )],
-        [InlineKeyboardButton("◀️ Меню", callback_data="menu_back")],
-    ])
+    ]
+    rows.append([InlineKeyboardButton(
+        "📸 Додати ще фото (+крупний план маркування)",
+        callback_data="analyze_more",
+    )])
+    rows.append([InlineKeyboardButton("◀️ Меню", callback_data="menu_back")])
+    return InlineKeyboardMarkup(rows)
 
 
 async def _update_add_photo_prompt(update: Update, ctx: ContextTypes.DEFAULT_TYPE, n: int) -> None:
     """Показує лічильник фото в одному повідомленні, оновлюючи кнопку аналізу."""
     text = (
-        f"📸 *Фото отримано: {n}.*\n\n"
-        "Надішли ще фото _(крупний план маркування — IS/ET, J, KBA)_ "
+        f"📸 *Фото прийнято: {n}.*\n"
+        + (f"🔎 Для аналізу буде створено {(n + 3) // 4} колажів по 4 фото.\n\n" if n > 6 else "\n")
+        + "Надішли ще фото _(крупний план маркування — IS/ET, J, KBA)_ "
         "або натисни *Аналізувати* нижче.\n\n"
         "💡 _Дрібний текст краще видно, якщо надіслати фото як файл (Document)_"
     )
@@ -1986,9 +2007,8 @@ async def _apply_vision_result(msg, ctx: ContextTypes.DEFAULT_TYPE, data: dict) 
             "✅ Зберегти диск",
             extra_row=[InlineKeyboardButton("📸 Нове фото", callback_data="confirm_retry")],
         )
-        await msg.reply_text(
+        await _safe_md(msg.reply_text,
             f"🔩 *Знайдено диск:*\n\n{_meta_lines(ctx)}{summary}\n\n_Що робимо?_",
-            parse_mode="Markdown",
             reply_markup=keyboard,
         )
         return ADD_CONFIRM
@@ -1998,9 +2018,8 @@ async def _apply_vision_result(msg, ctx: ContextTypes.DEFAULT_TYPE, data: dict) 
         ctx.user_data["felge"]  = data.get("felge")  or {}
         summary  = format_komplett_summary(data)
         keyboard = confirm_keyboard(extra_row=season_choice_row(ctx.user_data["vision"]))
-        await msg.reply_text(
+        await _safe_md(msg.reply_text,
             f"🔄 *Знайдено комплект:*\n\n{_meta_lines(ctx)}{summary}\n\n_Дані вірні?_",
-            parse_mode="Markdown",
             reply_markup=keyboard,
         )
         return ADD_CONFIRM
@@ -2009,9 +2028,8 @@ async def _apply_vision_result(msg, ctx: ContextTypes.DEFAULT_TYPE, data: dict) 
     ctx.user_data["vision"] = vision
     summary  = format_tire_summary(vision)
     keyboard = confirm_keyboard(extra_row=season_choice_row(vision))
-    await msg.reply_text(
+    await _safe_md(msg.reply_text,
         f"Знайдено:\n\n{_meta_lines(ctx)}{summary}\n\n_Дані вірні?_",
-        parse_mode="Markdown",
         reply_markup=keyboard,
     )
     return ADD_CONFIRM
@@ -2646,6 +2664,12 @@ async def _check_duplicates_and_prompt(source, ctx: ContextTypes.DEFAULT_TYPE) -
     if not matches:
         return None
 
+    # Зберігаємо посилання на перший (найкраще ранжований) збіг, щоб новий
+    # сірий/дублікатний лот мав зв'язок із вихідним ID у колонці коментаря.
+    duplicate_of_id = str(matches[0].get("id") or "").strip()
+    if duplicate_of_id:
+        ctx.user_data["duplicate_of_id"] = duplicate_of_id
+
     lines = [f"⚠️ *Знайшов схожі лоти* ({md_escape(marke)} {md_escape(size_full)}):\n"]
     for m in matches:
         st = m.get("status") or ""
@@ -2656,6 +2680,8 @@ async def _check_duplicates_and_prompt(source, ctx: ContextTypes.DEFAULT_TYPE) -
         else:
             icon, label = "⚪️", "без статусу"
         lines.append(f"{icon} #{md_escape(m['id'])} — {label}")
+    if duplicate_of_id:
+        lines.append(f"\nУ коментарі нового лота буде ID дубліката: *{md_escape(duplicate_of_id)}*.")
     lines.append("\n_Зробити НОВИЙ лот сірим (резерв, не рекламувати окремо)?_")
 
     keyboard = InlineKeyboardMarkup([[
@@ -2735,21 +2761,54 @@ def _persist_lot_photos(
         except Exception as e:
             logger.warning("clear_photos_for_tire %s: %s", tid, e)
 
-    keep_quick = len(raw) <= 2
-    gallery_n = 0
+    from concurrent.futures import ThreadPoolExecutor
 
-    if keep_quick:
+    keep_quick = len(raw) <= 2
+
+    def _job_quick():
         q = prepare_for_cloudinary(raw[0])
         url, _ = upload_quick_photo(q, tid)
-        add_photo(tid, "quick", url, index=0)
+        return ("quick", 0, url)
 
-    for i, photo_b in enumerate(raw, start=1):
+    def _job_gallery(i: int, photo_b: bytes):
         jpeg = prepare_for_kleinanzeigen(photo_b)
         url, _ = upload_gallery_photo(jpeg, tid, i)
-        add_photo(tid, "gallery", url, index=i, ka_ready=True)
-        gallery_n += 1
+        return ("gallery", i, url)
 
-    return {"quick": keep_quick, "gallery": gallery_n, "replaced": replace}
+    # Підготовка JPEG + завантаження в Cloudinary — паралельно.
+    # Порядок результатів = порядок submit (quick, потім gallery 1..N).
+    results: list[tuple] = []
+    failed = 0
+    with ThreadPoolExecutor(max_workers=min(4, len(raw) + 1)) as pool:
+        futures = []
+        if keep_quick:
+            futures.append(("quick", 0, pool.submit(_job_quick)))
+        for i, photo_b in enumerate(raw, start=1):
+            futures.append(("gallery", i, pool.submit(_job_gallery, i, photo_b)))
+        for kind, idx, fut in futures:
+            try:
+                results.append(fut.result())
+            except Exception as e:
+                failed += 1
+                logger.error("upload %s %s #%s: %s", tid, kind, idx, e, exc_info=True)
+
+    # Один запис у Photos замість N окремих.
+    items = [
+        (tid, kind, url, idx, kind == "gallery")
+        for kind, idx, url in results
+    ]
+    if items:
+        written = add_photos_batch(items)
+        if written != len(items):
+            logger.warning("add_photos_batch записав %s з %s — пишу по одному", written, len(items))
+            for t, kind, url, idx, ka in items:
+                add_photo(t, kind, url, index=idx, ka_ready=ka)
+
+    gallery_n = sum(1 for kind, _, _ in results if kind == "gallery")
+    quick_ok = any(kind == "quick" for kind, _, _ in results)
+    if failed:
+        logger.warning("_persist_lot_photos %s: не завантажено %s фото", tid, failed)
+    return {"quick": quick_ok, "gallery": gallery_n, "replaced": replace, "failed": failed}
 
 
 async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, force_status: str | None = None) -> int:
@@ -2779,6 +2838,8 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, for
     # Якщо ID розпізнано з картки в кадрі (або змінено вручну через "🆔 Змінити ID") —
     # використовуємо саме його замість автогенерації наступного номера.
     tire_id = ctx.user_data.get("detected_id") or get_next_id(sheet)
+    duplicate_id = str(ctx.user_data.get("duplicate_of_id") or "").strip()
+    duplicate_comment = f"Дублікат до #{duplicate_id}" if duplicate_id else ""
 
     # ── Тільки диск → зберігаємо виключно в «Диски» ──────────────────────────
     if item_type == "felge":
@@ -2819,7 +2880,9 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, for
         felge  = ctx.user_data.get("felge",  {})
 
         # 1) Шина → Tires (передаємо тільки дані шини, без pcd/et/zoll)
-        saved_id = add_tire(vision, price, set_count, tire_id=tire_id)
+        saved_id = add_tire(
+            vision, price, set_count, tire_id=tire_id, comment=duplicate_comment,
+        )
 
         # 2) Диск → «Диски» з тим самим ID
         felgen_data = {
@@ -2871,7 +2934,9 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, for
     else:
         vision = ctx.user_data.get("vision", {})
 
-        saved_id = add_tire(vision, price, set_count, tire_id=tire_id)
+        saved_id = add_tire(
+            vision, price, set_count, tire_id=tire_id, comment=duplicate_comment,
+        )
         photo_stats = await asyncio.to_thread(_persist_lot_photos, saved_id, intake_photos)
 
         description = (
@@ -3656,7 +3721,7 @@ async def cmd_menu(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
 
 async def error_handler(update: object, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     err = ctx.error
-    if isinstance(err, (NetworkError, TimedOut)):
+    if isinstance(err, (NetworkError, TimedOut)) and not isinstance(err, TgBadRequest):
         logger.warning(f"Мережева помилка (ігнорується): {err}")
         return
     logger.error("Необроблена помилка:", exc_info=err)
