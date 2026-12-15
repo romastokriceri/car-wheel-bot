@@ -47,6 +47,8 @@ from config import (
     ALLOWED_USER_IDS, BOT_USERNAME, MAX_VISION_PHOTOS, SITE_URL, TELEGRAM_BOT_TOKEN,
     VALUATION_TIMEOUT_SECONDS,
 )
+from parts_mode import register_parts_mode
+from ka_agent import register_ka_agent
 from image_processor import (
     process_photo_bytes,
     process_photo_from_url,
@@ -354,6 +356,9 @@ def main_menu_keyboard() -> InlineKeyboardMarkup:
         [
             InlineKeyboardButton("🔍 Пошук", callback_data="menu_find"),
             InlineKeyboardButton("ℹ️ Склад / фото", callback_data="menu_info"),
+        ],
+        [
+            InlineKeyboardButton("🔧 Деталі", callback_data="mode_parts"),
         ],
     ])
 
@@ -3934,6 +3939,8 @@ def main() -> None:
     app.add_handler(gallery_conv)
     app.add_handler(import_conv)
     app.add_handler(process_conv)
+    register_parts_mode(app)
+    register_ka_agent(app)
 
     # ── Глобальні callbacks (лише після conversations) ────────────────────────
     app.add_handler(CallbackQueryHandler(

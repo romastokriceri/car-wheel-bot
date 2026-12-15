@@ -11,9 +11,13 @@ venv/
 tmp/
 .DS_Store
 wheel_db.json
-logs/
 *.sqlite3
-.DS_Store
 *.bak
 *.bak2
 wheel-ads-site/
+
+.ka_profile/
+ka_state.json
+parts_drafts/
+parts_modes.json
+voice_raw/

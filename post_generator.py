@@ -3,6 +3,8 @@ from __future__ import annotations
 import re
 import logging
 
+from ka_templates import fit_title
+
 logger = logging.getLogger(__name__)
 
 # ── OEM-марки ─────────────────────────────────────────────────────────────────
@@ -318,7 +320,7 @@ def _title_felgen(item: dict, passend: str) -> str:
             break
     cars_str = (" " + " ".join(car_brands)) if car_brands else ""
 
-    return f"{original}{marke} {zoll} Zoll Alufelgen {pcd} ET{et_clean}{cars_str}"
+    return fit_title(f"{original}{marke} {zoll} Zoll Alufelgen {pcd} ET{et_clean}{cars_str}", item.get("id"))
 
 
 def _title_komplett(item: dict, passend: str) -> str:
@@ -336,7 +338,7 @@ def _title_komplett(item: dict, passend: str) -> str:
     saison_label = saison + "reifen" if saison else "Reifen"
     profil_str   = f" {profil}mm" if profil else ""
 
-    return f"{original}{fmarke} Alufelgen {zoll} Zoll {pcd} ET{et_clean} mit {saison_label} {grosse}{profil_str}"
+    return fit_title(f"{original}{fmarke} Alufelgen {zoll} Zoll {pcd} ET{et_clean} mit {saison_label} {grosse}{profil_str}", item.get("id"))
 
 
 def _title_reifen(item: dict) -> str:
@@ -351,7 +353,7 @@ def _title_reifen(item: dict) -> str:
     saison_label = saison + "reifen" if saison else "Reifen"
     index_str    = f" {li}{gi}" if (li or gi) else ""
 
-    return f"{s}x {saison_label} {marke} {grosse}{index_str}"
+    return fit_title(f"{s}x {saison_label} {marke} {grosse}{index_str}", item.get("id"))
 
 
 # ══════════════════════════════════════════════════════════════════════════════
