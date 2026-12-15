@@ -417,12 +417,12 @@ def _load_whisper():
         return _whisper_model
 
 
-def transcribe_file(path: str) -> str:
+def transcribe_file(path: str, prompt: str | None = None) -> str:
     wav = path.rsplit(".", 1)[0] + ".wav"
     _ffmpeg_to_wav(path, wav)
     from config import WHISPER_LANGUAGE
     model = _load_whisper()
-    prompt = (
+    prompt = prompt or (
         "пошук поиск suchen search. 195 на 60 на ер17. 225/45 R17. "
         "Felgen Alufelgen диски. Winter Sommer. "
         "Lot ID Reifen. verkauft sold продано. "

@@ -11,3 +11,11 @@ venv/
 tmp/
 .DS_Store
 wheel_db.json
+
+.ka_profile/
+ka_state.json
+parts_drafts/
+parts_modes.json
+voice_raw/
+.env
+credentials.json
