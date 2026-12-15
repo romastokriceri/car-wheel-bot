@@ -344,6 +344,9 @@ def main_menu_keyboard() -> InlineKeyboardMarkup:
             InlineKeyboardButton("🔍 Пошук", callback_data="menu_find"),
             InlineKeyboardButton("ℹ️ Склад / фото", callback_data="menu_info"),
         ],
+        [
+            InlineKeyboardButton("🔧 Деталі", callback_data="mode_parts"),
+        ],
     ])
 
 
