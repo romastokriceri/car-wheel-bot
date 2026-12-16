@@ -25,7 +25,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
 
 import ka_core as core
-from config import ALLOWED_USER_IDS, OMNIROUTER_API_KEY, OMNIROUTER_BASE_URL, VISION_PARSE_MODEL
+from config import ALLOWED_USER_IDS, AI_API_KEY, AI_BASE_URL, VISION_PARSE_MODEL
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +42,7 @@ MAX_CHATS_PER_RUN = 20
 MAX_FAILURES = 3
 KEY = "ka_agent"
 
-_client = OpenAI(api_key=OMNIROUTER_API_KEY or "missing", base_url=OMNIROUTER_BASE_URL, timeout=60)
+_client = OpenAI(api_key=AI_API_KEY or "missing", base_url=AI_BASE_URL, timeout=60)
 
 
 # ── Допоміжне ─────────────────────────────────────────────────────────────────

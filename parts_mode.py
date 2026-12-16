@@ -45,7 +45,7 @@ from telegram.ext import (
 
 from config import (
     ALLOWED_USER_IDS, GOOGLE_CREDENTIALS_FILE, GOOGLE_SHEETS_ID,
-    OMNIROUTER_API_KEY, OMNIROUTER_BASE_URL, VISION_MODEL, VISION_PARSE_MODEL,
+    AI_API_KEY, AI_BASE_URL, VISION_MODEL, VISION_PARSE_MODEL,
 )
 
 logger = logging.getLogger(__name__)
@@ -73,7 +73,7 @@ PARTS_WHISPER_PROMPT = (
     "Артикул, OE, Gebraucht, Gut, Defekt."
 )
 
-_client = OpenAI(api_key=OMNIROUTER_API_KEY or "missing", base_url=OMNIROUTER_BASE_URL, timeout=120)
+_client = OpenAI(api_key=AI_API_KEY or "missing", base_url=AI_BASE_URL, timeout=120)
 
 PARTS_HELP = (
     "🔧 Режим запчастин увімкнено\n\n"
