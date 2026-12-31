@@ -21,3 +21,6 @@ ka_state.json
 parts_drafts/
 parts_modes.json
 voice_raw/
+bot_persistence.pkl*
+
+credentials.json

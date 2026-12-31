@@ -70,6 +70,9 @@ def _wrap(name: str, field: str, pos: int) -> None:
         try:
             return await orig(self, *args, **kwargs)
         except BadRequest as exc:
+            # Повторне натискання кнопки: текст і клавіатура вже такі самі — це не помилка.
+            if name.startswith("edit_") and "message is not modified" in str(exc).lower():
+                return True
             if not _is_parse_error(exc) or kwargs.get("parse_mode") not in _MD_MODES:
                 raise
             if field in kwargs and kwargs[field] is not None:

@@ -25,6 +25,7 @@ from telegram import (
     WebAppInfo,
 )
 from telegram.error import BadRequest as TgBadRequest, NetworkError, TimedOut
+from net_resilience import make_persistence, make_request
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
@@ -48,6 +49,9 @@ from config import (
     VALUATION_TIMEOUT_SECONDS,
 )
 from parts_mode import register_parts_mode
+from fill_mode import register_fill_mode
+from parts_rewrite import register_parts_rewrite
+from group_watch import register_group_watch
 from ka_agent import register_ka_agent
 from image_processor import (
     process_photo_bytes,
@@ -2802,18 +2806,22 @@ def _persist_lot_photos(
         (tid, kind, url, idx, kind == "gallery")
         for kind, idx, url in results
     ]
+    sheet_failed = 0
     if items:
         written = add_photos_batch(items)
         if written != len(items):
             logger.warning("add_photos_batch записав %s з %s — пишу по одному", written, len(items))
             for t, kind, url, idx, ka in items:
-                add_photo(t, kind, url, index=idx, ka_ready=ka)
+                if not add_photo(t, kind, url, index=idx, ka_ready=ka):
+                    sheet_failed += 1
+        if sheet_failed:
+            logger.error("_persist_lot_photos %s: у Photos НЕ записано %s з %s рядків", tid, sheet_failed, len(items))
 
     gallery_n = sum(1 for kind, _, _ in results if kind == "gallery")
     quick_ok = any(kind == "quick" for kind, _, _ in results)
     if failed:
         logger.warning("_persist_lot_photos %s: не завантажено %s фото", tid, failed)
-    return {"quick": quick_ok, "gallery": gallery_n, "replaced": replace, "failed": failed}
+    return {"quick": quick_ok, "gallery": gallery_n, "replaced": replace, "failed": failed, "sheet_failed": sheet_failed}
 
 
 async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, force_status: str | None = None) -> int:
@@ -2988,6 +2996,13 @@ async def _save_tire(source, ctx: ContextTypes.DEFAULT_TYPE, set_count: str, for
         photo_line = f"📸 Quick + {g_n} у галереї (KA)"
     else:
         photo_line = f"📸 {g_n} фото в галереї (KA)" if g_n else "📸 Без фото"
+    if photo_stats.get("sheet_failed"):
+        photo_line += (
+            f"\n⚠️ Фото завантажено, але в таблицю Photos НЕ записано "
+            f"({photo_stats['sheet_failed']}). Відновити: відкрий «Інфо» (синхронізація з Cloudinary)"
+        )
+    if photo_stats.get("failed"):
+        photo_line += f"\n⚠️ Не завантажено фото: {photo_stats['failed']}"
     if skipped_label_photos:
         photo_line += f"\n🧾 Фото етикетки не збережено: {skipped_label_photos}"
 
@@ -3785,6 +3800,8 @@ def main() -> None:
         Application.builder()
         .token(TELEGRAM_BOT_TOKEN)
         .concurrent_updates(20)
+        .request(make_request())
+        .persistence(make_persistence())
         .post_init(_on_started)
         .build()
     )
@@ -3845,6 +3862,7 @@ def main() -> None:
             ),
         ],
         name="add_tire",
+        persistent=True,
         per_message=False,
         allow_reentry=True,
     )
@@ -3872,6 +3890,7 @@ def main() -> None:
             ),
         ],
         name="add_gallery",
+        persistent=True,
         per_message=False,
         allow_reentry=True,
     )
@@ -3898,6 +3917,7 @@ def main() -> None:
             ),
         ],
         name="process_photos",
+        persistent=True,
         per_user=True,
         per_message=False,
         allow_reentry=True,
@@ -3930,6 +3950,7 @@ def main() -> None:
             ),
         ],
         name="import_photos",
+        persistent=True,
         per_message=False,
         allow_reentry=True,
     )
@@ -3939,7 +3960,20 @@ def main() -> None:
     app.add_handler(gallery_conv)
     app.add_handler(import_conv)
     app.add_handler(process_conv)
+    async def _menu_hook(update, text, as_new=False):
+        # as_new=True: нове повідомлення (не чіпаємо те, що вже є в чаті); інакше редагуємо натиснуту кнопку
+        if as_new or not update.callback_query:
+            await update.effective_message.reply_text(
+                text, parse_mode="Markdown", reply_markup=main_menu_keyboard(),
+            )
+        else:
+            await show_main_menu(update, text)
+
+    app.bot_data["show_main_menu"] = _menu_hook
+    register_group_watch(app)
     register_parts_mode(app)
+    register_parts_rewrite(app)   # /rewritepartstable — переписати Other_Parts з CSV
+    register_fill_mode(app)   # /fill — доповнити лот за ID (фото / текст / голос)
     register_ka_agent(app)
 
     # ── Глобальні callbacks (лише після conversations) ────────────────────────
@@ -4028,7 +4062,7 @@ def main() -> None:
     loop.run_until_complete(_wait_for_telegram())
 
     app.run_polling(
-        drop_pending_updates=True,
+        drop_pending_updates=False,  # повідомлення, надіслані поки бот був офлайн, обробляємо
         allowed_updates=Update.ALL_TYPES,
     )
 
